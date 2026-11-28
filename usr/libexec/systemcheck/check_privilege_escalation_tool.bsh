@@ -83,8 +83,9 @@ check_privilege_escalation_tools() {
       ## root MUST always escalate, in every session -- a failure is a real bug.
       check_privilege_escalation_tool_do leaprun check-sudo-root
       ## account 'user': unprivileged by design under user-sysmaint-split (both
-      ## sessions), so a failure is EXPECTED there; a non-split system treats it as
-      ## an error (there 'user' IS the admin account, so this is its authentic test).
+      ## sessions), so a failure is EXPECTED there; in unrestricted admin mode
+      ## (user-sysmaint-split not installed) it is an error -- there 'user' IS the
+      ## admin account, so this is its authentic test.
       check_privilege_escalation_tool_user leaprun check-sudo-user
    fi
 
@@ -146,8 +147,9 @@ check_privilege_escalation_tool_do() {
 
 check_privilege_escalation_tool_user() {
    ## Like _do, but a failure under user-sysmaint-split is EXPECTED (account 'user'
-   ## is unprivileged in both sessions), so report it rather than erroring. On a
-   ## non-split system 'user' is expected to escalate, so a failure IS an error.
+   ## is unprivileged in both sessions), so report it rather than erroring. In
+   ## unrestricted admin mode (user-sysmaint-split not installed) 'user' is expected
+   ## to escalate, so a failure IS an error.
    local tool_label
    tool_label="$1 $2"
    if check_privilege_escalation_run "$@"; then

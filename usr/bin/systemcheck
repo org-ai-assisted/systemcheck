@@ -72,6 +72,11 @@ systemcheck_confine_maybe() {
         continue
         ;;
     esac
+    ## systemd-run ALSO rejects a VALUE that is not valid UTF-8 (e.g. a stray 0xFF
+    ## byte) and aborts the whole run, exactly like a bad name. Skip those too.
+    if ! printf '%s' "${env_entry#*=}" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; then
+      continue
+    fi
     setenv_args+=( "--setenv=${env_entry}" )
   done < <(env -0)
 

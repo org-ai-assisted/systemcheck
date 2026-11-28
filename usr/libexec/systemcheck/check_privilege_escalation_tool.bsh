@@ -138,17 +138,15 @@ check_privilege_escalation_tool_present() {
 }
 
 check_privilege_escalation_run() {
-   ## Run a probe; set the globals the reporters read. Return 0 only when the
-   ## command exited zero AND produced no output (the success contract here).
+   ## Run a probe; set the globals the reporters read. Judgement is the raw EXIT
+   ## CODE, NOT output emptiness: sudo/pkexec can exit 0 while printing a benign
+   ## warning (e.g. 'sudo: unable to resolve host ...' under 'Defaults fqdn'), which
+   ## is STILL a successful escalation. Both callers (_do, _user) key off
+   ## privilege_escalation_tool_exit_code; the captured output is for diagnosis only.
    privilege_escalation_tool_command="$*"
    privilege_escalation_tool_exit_code=0
    privilege_escalation_tool_output="$(${privilege_escalation_tool_command} 2>&1)" \
       || { privilege_escalation_tool_exit_code="$?" ; true; }
-   if [ "${privilege_escalation_tool_exit_code}" = "0" ] \
-      && [ "${privilege_escalation_tool_output}" = "" ]; then
-      return 0
-   fi
-   return 1
 }
 
 check_privilege_escalation_tool_ok() {
@@ -164,7 +162,7 @@ check_privilege_escalation_tool_emit_error() {
 <br><br>
 The following command:
 <blockquote>${privilege_escalation_tool_command} ; echo \$?</blockquote>
-was expected to produce no output with an exit code of zero. The opposite of that happened, indicating an unexpected result.
+was expected to succeed with an exit code of zero (successful privilege escalation). A non-zero exit code indicates an unexpected result.
 <br><br>
 exit_code: <code>${privilege_escalation_tool_exit_code}</code>
 <br><br>
@@ -177,9 +175,12 @@ exit_code: <code>${privilege_escalation_tool_exit_code}</code>
 }
 
 check_privilege_escalation_tool_do() {
+   ## Invariant probe (root / sysmaint target): MUST escalate. Success is exit 0; a
+   ## benign warning on stderr does not change that (see check_privilege_escalation_run).
    local tool_label
    tool_label="$1 $2"
-   if check_privilege_escalation_run "$@"; then
+   check_privilege_escalation_run "$@" || true
+   if [ "${privilege_escalation_tool_exit_code}" = "0" ]; then
       check_privilege_escalation_tool_ok "${tool_label}"
       return 0
    fi

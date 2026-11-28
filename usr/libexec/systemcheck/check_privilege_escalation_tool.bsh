@@ -71,9 +71,10 @@ check_privilege_escalation_tools() {
    ## able to exec the tool. Path overridable for tests. NOTE: the setuid-bit check
    ## is a cheap mode-bit probe -- it catches a stripped bit, but not a nosuid
    ## mount or a non-root owner (neither visible to a mode-bit read, and ownership
-   ## is unreadable inside the sandbox userns). An authentic full-path test as the
-   ## privileged non-root account (sysmaint) belongs in the user-sysmaint-split
-   ## package, not here (see systemcheck.conf).
+   ## is unreadable inside the sandbox userns). The authentic full-path test as the
+   ## privileged non-root account 'sysmaint' is the check-*-sysmaint pair below; its
+   ## privleap actions + the scoped sudoers rule are shipped by user-sysmaint-split
+   ## (so they exist only where 'sysmaint' does).
    local sudo_path pkexec_path
    sudo_path="${SYSTEMCHECK_SUDO_PATH:-/usr/bin/sudo}"
    pkexec_path="${SYSTEMCHECK_PKEXEC_PATH:-/usr/bin/pkexec}"
@@ -87,6 +88,20 @@ check_privilege_escalation_tools() {
       ## (user-sysmaint-split not installed) it is an error -- there 'user' IS the
       ## admin account, so this is its authentic test.
       check_privilege_escalation_tool_user leaprun check-sudo-user
+      if [ "${user_sysmaint_split_installed}" = "true" ]; then
+         ## Authentic non-root setuid test: run the tool AS the privileged non-root
+         ## account 'sysmaint' (its primary group IS 'sysmaint', so it can exec the
+         ## 4750 root:sysmaint tool) via the UNCONFINED privleapd, exercising the
+         ## FULL setuid path -- bit, root owner, suid-honoring mount -- that the root
+         ## probe (already euid 0) and the mode-bit check cannot see. The actions are
+         ## defined by user-sysmaint-split, so they exist only where 'sysmaint' does
+         ## (no nonexistent-TargetUser warning elsewhere); gated on the same
+         ## condition. privleapd runs each action with the target's PRIMARY group
+         ## only (not 'sysmaint's supplementary 'sudo' group), so check-sudo-sysmaint
+         ## is authorized by a scoped NOPASSWD sudoers rule keyed on the 'sysmaint'
+         ## USER (shipped by user-sysmaint-split), not by %sudo.
+         check_privilege_escalation_tool_do leaprun check-sudo-sysmaint
+      fi
    fi
 
    if check_privilege_escalation_tool_present pkexec "${pkexec_path}"; then
@@ -94,19 +109,9 @@ check_privilege_escalation_tools() {
       check_privilege_escalation_tool_do leaprun check-pkexec-root
       check_privilege_escalation_tool_user leaprun check-pkexec-user
       if [ "${user_sysmaint_split_installed}" = "true" ]; then
-         ## Authentic non-root setuid test: run pkexec AS the privileged non-root
-         ## account 'sysmaint' (its primary group IS 'sysmaint', so it can exec the
-         ## 4750 root:sysmaint pkexec) via the UNCONFINED privleapd. Exercises the
-         ## FULL setuid path -- bit, root owner, suid-honoring mount -- that the
-         ## root probe (already euid 0) and the mode-bit check cannot see. The
-         ## action is defined by the user-sysmaint-split package, so it exists only
-         ## where the 'sysmaint' account does (no nonexistent-TargetUser warning
-         ## elsewhere); the call is gated on the same condition. No sudo equivalent:
-         ## 'sysmaint' sudo needs the 'sudo' SUPPLEMENTARY group -- which privleapd
-         ## drops, running each action with the target's PRIMARY group only -- plus
-         ## a password, so a --non-interactive sudo-sysmaint probe cannot
-         ## authenticate; pkexec's allow_any polkit action needs neither, and both
-         ## tools are 4750 on the same filesystem so pkexec alone validates it.
+         ## Authentic non-root setuid test for pkexec (see check-sudo-sysmaint
+         ## above). pkexec's allow_any polkit action needs no auth, so no sudoers
+         ## rule is involved.
          check_privilege_escalation_tool_do leaprun check-pkexec-sysmaint
       fi
    fi

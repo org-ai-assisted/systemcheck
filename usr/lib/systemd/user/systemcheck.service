@@ -9,19 +9,26 @@ Type=exec
 ExecStart=systemcheck --autostart
 RemainAfterExit=true
 
-## Already the hardened run: tells the launcher not to re-confine (it keys on
-## this sentinel, not INVOCATION_ID, which every unit would set).
+## Already the hardened run: tells the launcher not to re-confine. Keys on this
+## sentinel, not INVOCATION_ID (which every systemd unit sets).
 Environment=SYSTEMCHECK_HARDENED=1
 
-## NoNewPrivileges is intentionally NOT set. systemcheck's AppArmor profile uses
-## domain-transition rules (man Px, pw-play rUx) to exec helpers; no_new_privs
-## makes the kernel DENY any Px/Ux profile-replace transition, so those checks
-## would false-fail ("Broken"). W^X here comes from the seccomp directives below
-## (MemoryDenyWriteExecute + SystemCallFilter -> Seccomp: 2), which systemd
-## applies as the privileged manager without needing the no_new_privs bit; the
-## profile still confines the process. (Keeping NNP would require rewriting the
-## profile's transitions as ix/stacked rules -- a divergence from upstream.)
-#NoNewPrivileges=yes
+## W^X sandbox: MemoryDenyWriteExecute + SystemCallFilter install a seccomp filter
+## (the process then reports Seccomp: 2). no_new_privs is deliberately kept OFF:
+## it makes the kernel DENY the AppArmor profile's man Px / pw-play Ux helper
+## transitions, so check_man/check_audio would false-fail ("Broken").
+##
+## In an unprivileged (--user) manager, installing a seccomp filter normally
+## FORCES no_new_privs=1 -- EXCEPT that NoExecPaths makes systemd set up a user
+## namespace for the private mount, and in that namespace the filter loads WITHOUT
+## forcing no_new_privs (verified on systemd 257: NoNewPrivs=0 with NoExecPaths,
+## =1 without). So NoExecPaths is LOAD-BEARING for keeping no_new_privs off -- do
+## not drop it as "just extra hardening".
+##
+## That same user namespace unmaps root, so a setuid sudo/pkexec cannot elevate
+## INSIDE this sandbox; the privilege-escalation checks therefore run through
+## privleap (the unconfined privleapd runs them per-target) -- see
+## check_privilege_escalation_tool.bsh.
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
 LockPersonality=true

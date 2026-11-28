@@ -68,11 +68,12 @@ check_privilege_escalation_tools() {
    ## thus 'no' in a USER session, which must NOT skip the root invariant or the
    ## setuid-bit check. Every check below runs via the UNCONFINED privleapd (as
    ## root / as 'user') or reads only mode bits, so none needs the caller to be
-   ## able to exec the tool. Path overridable for tests. The setuid-bit check is a
-   ## cheap, privleap-independent mode-bit probe for a stripped bit; the authentic
-   ## full-path verification (nosuid mount, root owner, sudoers -- none visible to
-   ## a mode-bit read, and ownership is unreadable inside the sandbox userns) comes
-   ## from running the tool AS a privileged non-root account below.
+   ## able to exec the tool. Path overridable for tests. NOTE: the setuid-bit check
+   ## is a cheap mode-bit probe -- it catches a stripped bit, but not a nosuid
+   ## mount or a non-root owner (neither visible to a mode-bit read, and ownership
+   ## is unreadable inside the sandbox userns). An authentic full-path test as the
+   ## privileged non-root account (sysmaint) belongs in the user-sysmaint-split
+   ## package, not here (see systemcheck.conf).
    local sudo_path pkexec_path
    sudo_path="${SYSTEMCHECK_SUDO_PATH:-/usr/bin/sudo}"
    pkexec_path="${SYSTEMCHECK_PKEXEC_PATH:-/usr/bin/pkexec}"
@@ -85,27 +86,13 @@ check_privilege_escalation_tools() {
       ## sessions), so a failure is EXPECTED there; a non-split system treats it as
       ## an error (there 'user' IS the admin account, so this is its authentic test).
       check_privilege_escalation_tool_user leaprun check-sudo-user
-      check_privilege_escalation_tool_sysmaint leaprun check-sudo-sysmaint
    fi
 
    if [ -e "${pkexec_path}" ]; then
       check_privilege_escalation_setuid_bit pkexec "${pkexec_path}"
       check_privilege_escalation_tool_do leaprun check-pkexec-root
       check_privilege_escalation_tool_user leaprun check-pkexec-user
-      check_privilege_escalation_tool_sysmaint leaprun check-pkexec-sysmaint
    fi
-}
-
-check_privilege_escalation_tool_sysmaint() {
-   ## Authentic admin test under user-sysmaint-split ONLY: run the tool AS sysmaint
-   ## (the privileged non-root account) via the UNCONFINED privleapd, exercising
-   ## the FULL setuid path (bit, root owner, suid-honoring mount, sudoers). A
-   ## failure is a real bug. On a non-split system sysmaint does not exist, the
-   ## privleap action is unregistered, so this is gated out.
-   if [ "${user_sysmaint_split_installed}" != "true" ]; then
-      return 0
-   fi
-   check_privilege_escalation_tool_do "$@"
 }
 
 check_privilege_escalation_run() {
@@ -169,7 +156,9 @@ check_privilege_escalation_tool_user() {
    fi
 
    if [ "${user_sysmaint_split_installed}" = "true" ]; then
-      local MSG="<p>Check '<code>${tool_label}</code>' Result: account '${who_ami}' has no privilege escalation, as expected under user-sysmaint-split. ${status_ok}</p>"
+      ## Names account 'user' (the probe's fixed TargetUser), NOT who_ami: the
+      ## logged-in account may be 'sysmaint', whose own escalation this did not test.
+      local MSG="<p>Check '<code>${tool_label}</code>' Result: account 'user' has no privilege escalation, as expected under user-sysmaint-split. ${status_ok}</p>"
       run_if_verbose emit_message info "${MSG}"
       return 0
    fi

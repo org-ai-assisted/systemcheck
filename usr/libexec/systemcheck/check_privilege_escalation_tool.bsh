@@ -73,8 +73,8 @@ check_privilege_escalation_tools() {
    ## mount or a non-root owner (neither visible to a mode-bit read, and ownership
    ## is unreadable inside the sandbox userns). The authentic full-path test as the
    ## privileged non-root account 'sysmaint' is the check-*-sysmaint pair below; its
-   ## privleap actions + the scoped sudoers rule are shipped by user-sysmaint-split
-   ## (so they exist only where 'sysmaint' does).
+   ## privleap actions are shipped by user-sysmaint-split (so they exist only where
+   ## 'sysmaint' does), authorized by systemcheck's own sudoers / allow_any polkit.
    local sudo_path pkexec_path
    sudo_path="${SYSTEMCHECK_SUDO_PATH:-/usr/bin/sudo}"
    pkexec_path="${SYSTEMCHECK_PKEXEC_PATH:-/usr/bin/pkexec}"
@@ -98,8 +98,8 @@ check_privilege_escalation_tools() {
          ## (no nonexistent-TargetUser warning elsewhere); gated on the same
          ## condition. privleapd runs each action with the target's PRIMARY group
          ## only (not 'sysmaint's supplementary 'sudo' group), so check-sudo-sysmaint
-         ## is authorized by a scoped NOPASSWD sudoers rule keyed on the 'sysmaint'
-         ## USER (shipped by user-sysmaint-split), not by %sudo.
+         ## is authorized by systemcheck's own sudoers rule keyed on the 'sysmaint'
+         ## USER (etc/sudoers.d/systemcheck), not by %sudo.
          check_privilege_escalation_tool_do leaprun check-sudo-sysmaint
       fi
    fi

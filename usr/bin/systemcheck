@@ -58,8 +58,20 @@ systemcheck_confine_maybe() {
   ## manager-set var steer systemcheck. SYSTEMCHECK_HARDENED is appended last so
   ## it wins regardless of the caller's value.
   local -a setenv_args=()
-  local env_entry
+  local env_entry env_name
   while IFS= read -r -d '' env_entry; do
+    ## systemd-run REJECTS any --setenv whose NAME is not [A-Za-z_][A-Za-z0-9_]*
+    ## and aborts the WHOLE run before any check. A bash exported function is such
+    ## an entry ('BASH_FUNC_foo%%=() { ...') and is common in a caller's env, so
+    ## forwarding it unfiltered would stop systemcheck from ever starting. Skip any
+    ## invalid name; it is never systemcheck's own variable. (LC_ALL=C is already
+    ## set, so the ranges match ASCII only.)
+    env_name="${env_entry%%=*}"
+    case "${env_name}" in
+      '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*)
+        continue
+        ;;
+    esac
     setenv_args+=( "--setenv=${env_entry}" )
   done < <(env -0)
 

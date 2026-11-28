@@ -231,6 +231,13 @@ check_privilege_escalation_tool_user() {
       return 0
    fi
 
+   ## SCOPE (mirror of the split branch above): in unrestricted admin mode stock
+   ## sudo/pkexec are world-executable (security-misc keeps /usr/bin/sudo 4755
+   ## root:root -- exactwhitelist), so the probe, run with account 'user's PRIMARY
+   ## group only, can exec them and this refusal reflects a REAL misconfiguration.
+   ## A non-stock admin who restricts the tool to 4750 root:<supplementary-group>
+   ## here could make this probe fail where an interactive sudo would not -- but
+   ## that is the admin's own choice, the same GROUP-based boundary noted above.
    check_privilege_escalation_tool_emit_error "${tool_label}"
 }
 

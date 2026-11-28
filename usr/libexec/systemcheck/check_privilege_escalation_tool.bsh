@@ -93,6 +93,22 @@ check_privilege_escalation_tools() {
       check_privilege_escalation_setuid_bit pkexec "${pkexec_path}"
       check_privilege_escalation_tool_do leaprun check-pkexec-root
       check_privilege_escalation_tool_user leaprun check-pkexec-user
+      if [ "${user_sysmaint_split_installed}" = "true" ]; then
+         ## Authentic non-root setuid test: run pkexec AS the privileged non-root
+         ## account 'sysmaint' (its primary group IS 'sysmaint', so it can exec the
+         ## 4750 root:sysmaint pkexec) via the UNCONFINED privleapd. Exercises the
+         ## FULL setuid path -- bit, root owner, suid-honoring mount -- that the
+         ## root probe (already euid 0) and the mode-bit check cannot see. The
+         ## action is defined by the user-sysmaint-split package, so it exists only
+         ## where the 'sysmaint' account does (no nonexistent-TargetUser warning
+         ## elsewhere); the call is gated on the same condition. No sudo equivalent:
+         ## 'sysmaint' sudo needs the 'sudo' SUPPLEMENTARY group -- which privleapd
+         ## drops, running each action with the target's PRIMARY group only -- plus
+         ## a password, so a --non-interactive sudo-sysmaint probe cannot
+         ## authenticate; pkexec's allow_any polkit action needs neither, and both
+         ## tools are 4750 on the same filesystem so pkexec alone validates it.
+         check_privilege_escalation_tool_do leaprun check-pkexec-sysmaint
+      fi
    fi
 }
 
@@ -185,6 +201,11 @@ check_privilege_escalation_tool_user() {
    check_privilege_escalation_run "$@" || true
    if [ "${privilege_escalation_tool_exit_code}" = "0" ]; then
       if [ "${user_sysmaint_split_installed}" = "true" ]; then
+         ## SCOPE: this catches a MODE-based leak (e.g. sudo/pkexec relaxed to
+         ## world-executable). It does NOT flag a GROUP-based one -- account 'user'
+         ## added to 'sysmaint'/'sudo' -- by design: if an admin puts 'user' in a
+         ## privileged group that is the admin's own choice, not a defect to report.
+         ## privleapd would not observe it anyway (it drops supplementary groups).
          local MSG="<p>Check '<code>${tool_label}</code>' Result: account 'user' can escalate privileges, but under user-sysmaint-split it must be refused. Account 'user' holds administrative access it is not supposed to have.</p>"
          emit_message error "${MSG}"
          EXIT_CODE="1"

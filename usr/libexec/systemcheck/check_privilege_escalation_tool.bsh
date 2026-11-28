@@ -176,7 +176,14 @@ check_privilege_escalation_tool_user() {
    ## logged-in account may be 'sysmaint', whose own escalation this did not test.
    local tool_label
    tool_label="$1 $2"
-   if check_privilege_escalation_run "$@"; then
+   ## Escalation SUCCESS is the raw EXIT CODE, NOT the empty-output contract:
+   ## sudo/pkexec can exit 0 (elevated) while printing a benign warning (e.g.
+   ## 'sudo: unable to resolve host ...'). The output contract would read that as a
+   ## refusal and, under the split, MASK a real privilege leak -- the exact thing
+   ## this check exists to catch. check_privilege_escalation_run always records the
+   ## exit code; its return value only folds in the output rule, which we bypass here.
+   check_privilege_escalation_run "$@" || true
+   if [ "${privilege_escalation_tool_exit_code}" = "0" ]; then
       if [ "${user_sysmaint_split_installed}" = "true" ]; then
          local MSG="<p>Check '<code>${tool_label}</code>' Result: account 'user' can escalate privileges, but under user-sysmaint-split it must be refused. Account 'user' holds administrative access it is not supposed to have.</p>"
          emit_message error "${MSG}"
@@ -187,10 +194,11 @@ check_privilege_escalation_tool_user() {
       return 0
    fi
 
+   ## Non-zero exit: escalation was refused.
    if [ "${user_sysmaint_split_installed}" = "true" ]; then
-      ## A denial here is accepted as the expected unprivileged result. A failure
-      ## from a BROKEN or removed privleap action would look the same, but the conf
-      ## is package-managed (a missing action is corruption, out of scope) and the
+      ## A refusal here is the expected unprivileged result. A failure from a BROKEN
+      ## or removed privleap action would look the same, but the conf is
+      ## package-managed (a missing action is corruption, out of scope) and the
       ## privleap stack checks above already verify the daemon/config load.
       local MSG="<p>Check '<code>${tool_label}</code>' Result: account 'user' has no privilege escalation, as expected under user-sysmaint-split. ${status_ok}</p>"
       run_if_verbose emit_message info "${MSG}"

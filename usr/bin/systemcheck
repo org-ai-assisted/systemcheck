@@ -24,9 +24,9 @@ systemcheck_confine_maybe() {
   ##  - systemcheck's job is to inspect the REAL session -- it reads WHONIX/KICKSECURE,
   ##    the TMPDIR/TMP/TEMP/TEMPDIR quartet, PROFILE_SCRIPTS_WERE_SOURCED and more as
   ##    DIAGNOSTIC input; stripping them would false-fail the checks that read them.
-  ##  - at same uid, cleaning the environment is no boundary: whoever can set it
-  ##    already runs as the user and can blind systemcheck other ways (alias, PATH,
-  ##    replace the binary). The W^X sandbox, not env hygiene, is the hardening.
+  ##  - same-uid env cleaning is POINTLESS: whoever can set the environment already
+  ##    runs as the user and can blind systemcheck other ways (alias, PATH, replace the
+  ##    binary), so sanitizing it blocks no attacker. The W^X sandbox is the hardening.
   ## Two entries:
   ##  - autostart: systemcheck.service applies the sandbox to THIS process and sets
   ##    SYSTEMCHECK_HARDENED=1, so there is nothing to re-exec -- fall through and run.

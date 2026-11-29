@@ -9,9 +9,12 @@ Type=exec
 ExecStart=systemcheck --autostart
 RemainAfterExit=true
 
-## Already the hardened run: tells the launcher not to re-confine. Keys on this
-## sentinel, not INVOCATION_ID (which every systemd unit sets).
-Environment=SYSTEMCHECK_HARDENED=1
+## Autostart confinement entry. This unit ALREADY applies the W^X sandbox below to
+## the process, so the launcher does NOT spin up a nested transient scope -- it cleans
+## the environment (allowlist; see systemcheck_build_clean_env) in place and re-execs
+## with SYSTEMCHECK_HARDENED=1 to run the checks here. Keys on this sentinel, not
+## INVOCATION_ID (which every systemd unit sets).
+Environment=SYSTEMCHECK_AUTOSTART_CONFINE=1
 
 ## W^X sandbox: MemoryDenyWriteExecute + SystemCallFilter install a seccomp filter
 ## (the process then reports Seccomp: 2). no_new_privs is deliberately kept OFF:
@@ -36,19 +39,8 @@ SystemCallFilter=~memfd_create
 SystemCallErrorNumber=EPERM
 NoExecPaths=/tmp /var/tmp /dev/shm
 
-## Delete the known code-load env vectors from the confined process, from EVERY source
-## (the manager-inherited block, --setenv, PAM) as the final step. SAME-UID re-exec: no
-## privilege is gained, so this is best-effort HYGIENE -- stop a stray LD_PRELOAD /
-## PYTHONPATH / PERL5OPT steering systemcheck's own loader+interpreters -- NOT a security
-## boundary and NOT an exhaustive allowlist (interpreter env surfaces are open-ended).
-## Covers the vectors for the three interpreters the confined tree runs:
-##  - glibc loader: LD_* (.so inject), GCONV_PATH/LOCPATH/NLSPATH (gconv .so -- iconv)
-##  - bash:         BASH_ENV/ENV (startup source), SHELLOPTS/BASHOPTS/PS4 (xtrace exec)
-##  - python3:      PYTHONPATH/PYTHONHOME/PYTHONPLATLIBDIR (module+stdlib lookup),
-##                  PYTHONPYCACHEPREFIX (planted .pyc loaded even under -B)
-##  - perl (vrms):  PERL5LIB/PERLLIB (lib path), PERL5OPT/PERL5DB (-d/-M code)
-##  - IFS:          word-split integrity
-## Same-uid + non-exhaustive by nature: do NOT re-raise each further obscure interpreter
-## var as a bug -- add one here if it is a realistic vector, else leave it. Kept
-## BYTE-IDENTICAL to the launcher --property=UnsetEnvironment (dist-ai LauncherHardeningDriftGuard).
-UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS PYTHONPATH PYTHONHOME PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX PERL5LIB PERLLIB PERL5OPT PERL5DB
+## Environment hygiene is NOT a systemd directive here: the launcher
+## (systemcheck_build_clean_env) starts the confined run from 'env -i' and sets ONLY
+## an allowlist, so the code-load injection class is absent by construction. A denylist
+## of dangerous names would be non-exhaustive (open-ended interpreter env surfaces); the
+## allowlist cannot miss one. Same-uid re-exec: hygiene, not a privilege boundary.

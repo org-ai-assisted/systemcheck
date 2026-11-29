@@ -38,7 +38,8 @@ SystemCallFilter=~memfd_create
 SystemCallErrorNumber=EPERM
 NoExecPaths=/tmp /var/tmp /dev/shm
 
-## The environment is forwarded UNCHANGED, not cleaned: systemcheck inspects the real
-## session (it reads WHONIX/KICKSECURE, TMPDIR/TMP/TEMP/TEMPDIR, PROFILE_SCRIPTS_WERE_SOURCED
-## as diagnostic input), and at same uid env hygiene is no boundary -- see the rationale
+## The environment is neither cleaned nor forwarded: this unit (and the interactive
+## re-exec) inherits the user MANAGER's environment, which already carries the session's
+## diagnostic state (WHONIX/KICKSECURE, TMPDIR, DISPLAY, PROFILE_SCRIPTS_WERE_SOURCED, ...)
+## that systemcheck inspects. At same uid env hygiene is no boundary -- see the rationale
 ## in usr/bin/systemcheck. The W^X sandbox above is the hardening.

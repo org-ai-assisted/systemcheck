@@ -19,18 +19,25 @@ systemcheck_confine_maybe() {
   ## property set, or the IDENTICAL systemd-run --property set here (a dist-ai drift
   ## guard keeps them so) -- IS the hardening: it limits what a bug in systemcheck,
   ## reached through the system state it parses, can do. It is NOT an environment or a
-  ## privilege boundary. The re-exec is same-uid and the caller's environment is
-  ## forwarded UNCHANGED, on purpose:
-  ##  - systemcheck's job is to inspect the REAL session -- it reads WHONIX/KICKSECURE,
-  ##    the TMPDIR/TMP/TEMP/TEMPDIR quartet, PROFILE_SCRIPTS_WERE_SOURCED and more as
-  ##    DIAGNOSTIC input; stripping them would false-fail the checks that read them.
-  ##  - same-uid env cleaning is POINTLESS: whoever can set the environment already
-  ##    runs as the user and can blind systemcheck other ways (alias, PATH, replace the
+  ## privilege boundary.
+  ## The environment is NEITHER cleaned NOR forwarded. A transient --user service (like
+  ## systemcheck.service) inherits the user MANAGER's environment, which already carries
+  ## the session's diagnostic state -- WHONIX/KICKSECURE, the TMPDIR/TMP/TEMP/TEMPDIR
+  ## quartet, DISPLAY, PROFILE_SCRIPTS_WERE_SOURCED and the rest -- i.e. the REAL session
+  ## systemcheck exists to inspect. Both entries run against that SAME manager env, so
+  ## autostart and interactive stay consistent.
+  ##  - same-uid env cleaning is POINTLESS: whoever can set the environment already runs
+  ##    as the user and can blind systemcheck other ways (alias, PATH, replace the
   ##    binary), so sanitizing it blocks no attacker. The W^X sandbox is the hardening.
+  ##  - no --setenv forwarding of the caller shell env: a --user service does not inherit
+  ##    it anyway, forwarding would COPY the caller's LD_PRELOAD/BASH_ENV into the run,
+  ##    and -- worse -- abort the whole re-exec, since systemd-run rejects an exported
+  ##    bash function (BASH_FUNC_*%%, an invalid env name) or a non-UTF-8 value. A caller
+  ##    needing their exact shell env runs unconfined via SYSTEMCHECK_CONFINE=0.
   ## Two entries:
   ##  - autostart: systemcheck.service applies the sandbox to THIS process and sets
   ##    SYSTEMCHECK_HARDENED=1, so there is nothing to re-exec -- fall through and run.
-  ##  - interactive: re-exec into a transient 'systemd --user' scope with the same
+  ##  - interactive: re-exec into a transient 'systemd --user' service with the same
   ##    property set. Best-effort: no reachable user manager -> run UNCONFINED (the
   ##    hardening self-check reports it) rather than refuse.
   ## The property set (incl. the load-bearing NoExecPaths) and its no_new_privs /
@@ -53,15 +60,6 @@ systemcheck_confine_maybe() {
     return 0
   fi
 
-  ## Forward the caller's environment UNCHANGED into the transient scope -- systemd-run
-  ## otherwise starts it from the user manager's block, dropping the interactive
-  ## caller's own session state. NUL-delimited, so a value containing a newline survives.
-  local setenv_args=()
-  local kv
-  while IFS= read -r -d '' kv; do
-    setenv_args+=( "--setenv=${kv}" )
-  done < <(env --null)
-
   ## PTY only when ALL THREE std fds are terminals; otherwise --pipe, so a
   ## redirected stdin/stdout/stderr is honored (a --pty reconnects all three to
   ## the controlling terminal, dropping the redirection).
@@ -72,12 +70,12 @@ systemcheck_confine_maybe() {
     io_mode="--pipe"
   fi
 
-  ## style-ok: R-103  -- deliberate re-exec into the confined scope (the point).
+  ## style-ok: R-103  -- deliberate re-exec into the confined service (the point).
   ## style-ok: R-170  -- NoExecPaths below is a systemd directive value that MUST
   ##                     match systemcheck.service literally, not a shell temp path.
-  ## --expand-environment=no: the manager must NOT expand $VAR in the forwarded command
-  ## arguments (they are the user's literal CLI args). SYSTEMCHECK_HARDENED=1 is set LAST
-  ## so it wins over any forwarded value and marks the confined run as the sandboxed one.
+  ## --expand-environment=no: the manager must NOT expand $VAR in the command arguments
+  ## (they are the user's literal CLI args). --setenv sets ONLY the loop guard; the rest
+  ## of the environment is the manager's, inherited by the service.
   exec systemd-run \
     --user \
     "${io_mode}" \
@@ -85,7 +83,6 @@ systemcheck_confine_maybe() {
     --collect \
     --quiet \
     --expand-environment=no \
-    "${setenv_args[@]}" \
     --setenv=SYSTEMCHECK_HARDENED=1 \
     --property=MemoryDenyWriteExecute=true \
     --property=SystemCallArchitectures=native \

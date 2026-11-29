@@ -36,12 +36,15 @@ SystemCallFilter=~memfd_create
 SystemCallErrorNumber=EPERM
 NoExecPaths=/tmp /var/tmp /dev/shm
 
-## Delete the loader/shell code-injection env class from the confined process, from
-## EVERY source (the manager-inherited block, --setenv, PAM) as the final step. A
-## same-uid re-exec gains no privilege, but these would still steer systemcheck's own
-## loader/bash startup: LD_* (.so inject), GCONV_PATH/LOCPATH/NLSPATH (gconv .so --
-## the launcher runs iconv), BASH_ENV/ENV (startup script source), SHELLOPTS/BASHOPTS
-## /PS4 (xtrace command execution), IFS (word-split integrity). glibc unsecvars code
-## subset + the bash-startup set. Kept BYTE-IDENTICAL to the launcher's
-## --property=UnsetEnvironment (enforced by the dist-ai LauncherHardeningDriftGuard).
-UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS
+## Delete the code-injection env class from the confined process, from EVERY source
+## (the manager-inherited block, --setenv, PAM) as the final step. A same-uid re-exec
+## gains no privilege, but these would still steer systemcheck's own startup. COMPLETE
+## for the interpreters the confined tree actually runs -- bash and python3 only (no
+## perl/ruby/node); ADD a new interpreter's code-load vars here if one is introduced:
+##  - glibc loader: LD_* (.so inject), GCONV_PATH/LOCPATH/NLSPATH (gconv .so -- iconv)
+##  - bash:         BASH_ENV/ENV (startup source), SHELLOPTS/BASHOPTS/PS4 (xtrace exec)
+##  - python3:      PYTHONPATH (sitecustomize / import shadowing), PYTHONHOME
+##  - IFS:          word-split integrity
+## Kept BYTE-IDENTICAL to the launcher's --property=UnsetEnvironment (enforced by the
+## dist-ai LauncherHardeningDriftGuard).
+UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS PYTHONPATH PYTHONHOME

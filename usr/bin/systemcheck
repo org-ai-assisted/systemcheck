@@ -103,7 +103,7 @@ systemcheck_confine_maybe() {
     --property="SystemCallFilter=~memfd_create" \
     --property=SystemCallErrorNumber=EPERM \
     --property="NoExecPaths=/tmp /var/tmp /dev/shm" \
-    --property="UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS" \
+    --property="UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS PYTHONPATH PYTHONHOME" \
     --setenv=SYSTEMCHECK_HARDENED=1 \
     -- /usr/bin/systemcheck "$@"
 }

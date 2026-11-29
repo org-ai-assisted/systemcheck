@@ -36,15 +36,19 @@ SystemCallFilter=~memfd_create
 SystemCallErrorNumber=EPERM
 NoExecPaths=/tmp /var/tmp /dev/shm
 
-## Delete the code-injection env class from the confined process, from EVERY source
-## (the manager-inherited block, --setenv, PAM) as the final step. A same-uid re-exec
-## gains no privilege, but these would still steer systemcheck's own startup. COMPLETE
-## for the interpreters the confined tree actually runs -- bash and python3 only (no
-## perl/ruby/node); ADD a new interpreter's code-load vars here if one is introduced:
+## Delete the known code-load env vectors from the confined process, from EVERY source
+## (the manager-inherited block, --setenv, PAM) as the final step. SAME-UID re-exec: no
+## privilege is gained, so this is best-effort HYGIENE -- stop a stray LD_PRELOAD /
+## PYTHONPATH / PERL5OPT steering systemcheck's own loader+interpreters -- NOT a security
+## boundary and NOT an exhaustive allowlist (interpreter env surfaces are open-ended).
+## Covers the vectors for the three interpreters the confined tree runs:
 ##  - glibc loader: LD_* (.so inject), GCONV_PATH/LOCPATH/NLSPATH (gconv .so -- iconv)
 ##  - bash:         BASH_ENV/ENV (startup source), SHELLOPTS/BASHOPTS/PS4 (xtrace exec)
-##  - python3:      PYTHONPATH (sitecustomize / import shadowing), PYTHONHOME
+##  - python3:      PYTHONPATH/PYTHONHOME/PYTHONPLATLIBDIR (module+stdlib lookup),
+##                  PYTHONPYCACHEPREFIX (planted .pyc loaded even under -B)
+##  - perl (vrms):  PERL5LIB/PERLLIB (lib path), PERL5OPT/PERL5DB (-d/-M code)
 ##  - IFS:          word-split integrity
-## Kept BYTE-IDENTICAL to the launcher's --property=UnsetEnvironment (enforced by the
-## dist-ai LauncherHardeningDriftGuard).
-UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS PYTHONPATH PYTHONHOME
+## Same-uid + non-exhaustive by nature: do NOT re-raise each further obscure interpreter
+## var as a bug -- add one here if it is a realistic vector, else leave it. Kept
+## BYTE-IDENTICAL to the launcher --property=UnsetEnvironment (dist-ai LauncherHardeningDriftGuard).
+UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS PYTHONPATH PYTHONHOME PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX PERL5LIB PERLLIB PERL5OPT PERL5DB

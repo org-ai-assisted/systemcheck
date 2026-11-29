@@ -55,8 +55,11 @@ systemcheck_confine_maybe() {
 
   ## Forward the CALLER's environment: 'systemd-run --user' otherwise runs with
   ## the user manager's environment, which would drop caller vars and could let a
-  ## manager-set var steer systemcheck. SYSTEMCHECK_HARDENED is appended last so
-  ## it wins regardless of the caller's value.
+  ## manager-set var steer systemcheck. The loader/shell-injection class is STRIPPED
+  ## from the forward (below); everything else passes, because this re-exec is
+  ## SAME-UID (no privilege gain), so a full clean-env allowlist is unnecessary --
+  ## only the vars that would steer systemcheck's OWN process are dropped.
+  ## SYSTEMCHECK_HARDENED is appended last so it wins regardless of the caller's value.
   local -a setenv_args=()
   local env_entry env_name
   while IFS= read -r -d '' env_entry; do
@@ -69,6 +72,24 @@ systemcheck_confine_maybe() {
     env_name="${env_entry%%=*}"
     case "${env_name}" in
       '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*)
+        continue
+        ;;
+    esac
+    ## Drop the loader/shell-injection class. SAME-UID re-exec, so no clean-env
+    ## allowlist is needed -- but a caller's LD_PRELOAD / BASH_ENV / ... would still
+    ## steer the confined systemcheck's own process, so strip them. This is the
+    ## util-linux __sanitize_env forbid[] list MINUS the identity vars
+    ## (PATH/HOME/SHELL/MAIL), which we KEEP: we are not resetting identity across a
+    ## privilege boundary.
+    case "${env_name}" in
+      LD_* | BASH_ENV | ENV | IFS | KRB_CONF | LIBPATH | NLSPATH | SHLIB_PATH)
+        continue
+        ;;
+    esac
+    ## Reject a Shellshock-style exported-function value (leading '()') carried under
+    ## a VALID name; the invalid-name filter above already drops 'BASH_FUNC_x%%'.
+    case "${env_entry#*=}" in
+      '()'*)
         continue
         ;;
     esac

@@ -24,10 +24,10 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 ## Groups:
 ##  - identity/path: locate binaries (PATH), config + ~/.msgcollector (HOME), identity.
 ##  - user-manager transport: LOAD-BEARING -- gates ALL GUI output (the confined run
-##    probes 'systemctl --user is-active msgcollector-gui.service') AND the in-process
-##    yad progress bar's IPC dir (${XDG_RUNTIME_DIR}/msgcollector).
-##  - session/GUI: the in-process yad progress bar (msgcollector). Dialogs/popups are
-##    rendered by a SEPARATE session daemon with its OWN env, not from here.
+##    probes 'systemctl --user is-active msgcollector-gui.service') AND the msgcollector
+##    spool IPC dir (${XDG_RUNTIME_DIR}/msgcollector) the client drops messages into.
+##    ALL GUI (progress bar, popups, dialogs) is rendered by a SEPARATE session daemon
+##    with its OWN env, so no DISPLAY/WAYLAND/XAUTHORITY is forwarded from here.
 ##  - diagnostic: system state the checks INSPECT, set by PAM/session and never by
 ##    systemcheck. Stripping one makes the inspecting check false-fail:
 ##      WHONIX/KICKSECURE          -> check_environment_variables
@@ -43,7 +43,6 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 systemcheck_env_allowlist=(
   PATH HOME USER LOGNAME
   XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
-  DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP
   TERM LANG
   TMPDIR TMP TEMP TEMPDIR
   WHONIX KICKSECURE PROFILE_SCRIPTS_WERE_SOURCED
@@ -54,9 +53,8 @@ systemcheck_env_allowlist=(
 systemcheck_build_clean_env() {
   ## Populate the global array systemcheck_clean_env_args with 'NAME=VALUE' for each
   ## allowlisted var that is SET and NON-EMPTY, read from the CURRENT env.
-  ## Skip unset/empty: an empty DISPLAY/WAYLAND_DISPLAY reads as "no display" and
-  ## makes yad a silent no-op; an empty XDG_RUNTIME_DIR misroutes the IPC dir; an
-  ## empty WAYLAND_DISPLAY can force GTK onto a dead Wayland backend.
+  ## Skip unset/empty: an empty XDG_RUNTIME_DIR misroutes the msgcollector spool IPC
+  ## dir; an empty DBUS_SESSION_BUS_ADDRESS breaks the 'systemctl --user' GUI probe.
   ## No UTF-8 validation: these are controlled diagnostic/session values, and the
   ## AppArmor profile (an explicit exec allowlist) does not grant iconv -- an iconv
   ## check would be DENIED under confinement and silently drop EVERY var. A pathological

@@ -344,6 +344,13 @@ systemcheck_main() {
    [ -v EXIT_CODE ] || EXIT_CODE="0"
    ## Optional env override to skip the root check.
    [ -v ROOT_CHECK ] || ROOT_CHECK=""
+   ## Optional env overrides on the confinement allowlist: forwarded only when the
+   ## caller set them, so unset on a normal run. Each is read bare by a check
+   ## (curl pin arg, IP-forwarding exit toggle, spectre/meltdown skip), so baseline
+   ## them like ROOT_CHECK or that read aborts under nounset.
+   [ -v CURL_TPO_PIN_CERT ] || CURL_TPO_PIN_CERT=""
+   [ -v NO_EXIT_ON_IP_FORWARDING_DETECTION ] || NO_EXIT_ON_IP_FORWARDING_DETECTION=""
+   [ -v spectre_meltdown_check ] || spectre_meltdown_check=""
 
    ## Shared diagnostic globals interpolated by error/status DUMP strings -- the
    ## tor-bootstrap ERR handler check_tor_bootstrap_script_error and the anondate
@@ -369,6 +376,9 @@ systemcheck_main() {
    [ -v time_synchronization_msg ] || time_synchronization_msg=""
    [ -v whonix_firewall_status_word ] || whonix_firewall_status_word=""
    [ -v whonix_firewall_status_notification ] || whonix_firewall_status_notification=""
+   ## Cross-call Tor-detection flag: check_tor_socks_or_trans_port sets it to 1 only
+   ## on a path where Tor could not be detected, then reads it on a later call.
+   [ -v NOT_USING_TOR ] || NOT_USING_TOR=""
 
    ## This MUST be done before parse_cmd_options is called, or systemcheck
    ## may execute arbitrary Bash commands present in the 'verbose' env var.

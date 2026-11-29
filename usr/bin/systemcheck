@@ -53,12 +53,13 @@ systemcheck_confine_maybe() {
     io_mode="--pipe"
   fi
 
-  ## Forward the CALLER's environment: 'systemd-run --user' otherwise runs with
-  ## the user manager's environment, which would drop caller vars and could let a
-  ## manager-set var steer systemcheck. The loader/shell-injection class is STRIPPED
-  ## from the forward (below); everything else passes, because this re-exec is
-  ## SAME-UID (no privilege gain), so a full clean-env allowlist is unnecessary --
-  ## only the vars that would steer systemcheck's OWN process are dropped.
+  ## Forward the CALLER's environment: 'systemd-run --user' otherwise runs with the
+  ## user manager's environment block, dropping the caller's vars. The loader/shell
+  ## code-injection class is NOT filtered here -- it is deleted in the service via
+  ## UnsetEnvironment= below, which removes a name from EVERY source (caller
+  ## --setenv, the manager-inherited block, PAM) as the FINAL step. Skipping a
+  ## --setenv would NOT do that: it only drops the caller's copy and leaves a
+  ## manager-set one in place (and throws away a caller's neutralizing override).
   ## SYSTEMCHECK_HARDENED is appended last so it wins regardless of the caller's value.
   local -a setenv_args=()
   local env_entry env_name
@@ -72,24 +73,6 @@ systemcheck_confine_maybe() {
     env_name="${env_entry%%=*}"
     case "${env_name}" in
       '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*)
-        continue
-        ;;
-    esac
-    ## Drop the loader/shell-injection class. SAME-UID re-exec, so no clean-env
-    ## allowlist is needed -- but a caller's LD_PRELOAD / BASH_ENV / ... would still
-    ## steer the confined systemcheck's own process, so strip them. This is the
-    ## util-linux __sanitize_env forbid[] list MINUS the identity vars
-    ## (PATH/HOME/SHELL/MAIL), which we KEEP: we are not resetting identity across a
-    ## privilege boundary.
-    case "${env_name}" in
-      LD_* | BASH_ENV | ENV | IFS | KRB_CONF | LIBPATH | NLSPATH | SHLIB_PATH)
-        continue
-        ;;
-    esac
-    ## Reject a Shellshock-style exported-function value (leading '()') carried under
-    ## a VALID name; the invalid-name filter above already drops 'BASH_FUNC_x%%'.
-    case "${env_entry#*=}" in
-      '()'*)
         continue
         ;;
     esac
@@ -120,6 +103,7 @@ systemcheck_confine_maybe() {
     --property="SystemCallFilter=~memfd_create" \
     --property=SystemCallErrorNumber=EPERM \
     --property="NoExecPaths=/tmp /var/tmp /dev/shm" \
+    --property="UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT GCONV_PATH LOCPATH NLSPATH BASH_ENV ENV SHELLOPTS BASHOPTS PS4 IFS" \
     --setenv=SYSTEMCHECK_HARDENED=1 \
     -- /usr/bin/systemcheck "$@"
 }

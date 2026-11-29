@@ -175,11 +175,25 @@ Alternatively, if want to run from \
 command line, but still use the graphical user interface for input, \
 you could add to command line: --gui</p>"
    else
+      ## stdin is not a terminal. Always emit CLI output; additionally emit GUI
+      ## output ONLY when a consumer -- the msgcollector GUI daemon -- is present
+      ## to render AND reap it. Probe the consumer (msgdispatcher_pid_check ->
+      ## 'systemctl --user is-active msgcollector-gui.service'), NOT DISPLAY: the
+      ## confined run does not receive DISPLAY, and the daemon is the authority on
+      ## consumption. msgcollector-gui.service is Type=notify, so 'is-active' is
+      ## true only after the daemon confirmed a GUI -- enabling GUI output here can
+      ## therefore never orphan spool files on a headless box.
       CLI="true"
-      GUI="true"
       input_auto="true"
-      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
-stdin not connected to terminal, probably run in graphical environment, ${status_ok}</p>"
+      if msgdispatcher_pid_check "gui" ; then
+         GUI="true"
+         input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+stdin not connected to terminal; msgcollector gui daemon active. Using cli and gui output. ${status_ok}</p>"
+      else
+         GUI="false"
+         input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+stdin not connected to terminal; no msgcollector gui daemon. Using cli output only. ${status_ok}</p>"
+      fi
    fi
    if [ "${CLI}" = "false" ]; then
       ## Set output_cli to bash built-in 'true' so it will be ignored.

@@ -14,37 +14,79 @@ fi
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/has.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 
+## Clean-env ALLOWLIST for the confined run. The confined systemcheck starts from
+## 'env -i' (empty) and receives ONLY these names, so the code-load injection class
+## (LD_*, GCONV_PATH, BASH_ENV/SHELLOPTS, PYTHON*, PERL5*, IFS, ...) is absent by
+## CONSTRUCTION -- an allowlist cannot miss an injection var the way a denylist can.
+## Same-uid re-exec: no privilege is gained, so this is hygiene, not a boundary.
+## FAIL-CLOSED: a name a check NEEDS but that is not listed is simply gone in the
+## confined run, so this list MUST cover every inherited var systemcheck reads.
+## Groups:
+##  - identity/path: locate binaries (PATH), config + ~/.msgcollector (HOME), identity.
+##  - user-manager transport: LOAD-BEARING -- gates ALL GUI output (the confined run
+##    probes 'systemctl --user is-active msgcollector-gui.service') AND the in-process
+##    yad progress bar's IPC dir (${XDG_RUNTIME_DIR}/msgcollector).
+##  - session/GUI: the in-process yad progress bar (msgcollector). Dialogs/popups are
+##    rendered by a SEPARATE session daemon with its OWN env, not from here.
+##  - diagnostic: system state the checks INSPECT, set by PAM/session and never by
+##    systemcheck. Stripping one makes the inspecting check false-fail:
+##      WHONIX/KICKSECURE          -> check_environment_variables
+##      TMPDIR/TMP/TEMP/TEMPDIR    -> check_tempdir (validates all four spellings)
+##      PROFILE_SCRIPTS_WERE_SOURCED -> check_login_environment
+##      NO_EXIT_ON_IP_FORWARDING_DETECTION, CURL_TPO_PIN_CERT -> raw-read (no :-)
+##        toggles with no in-tree origin: fail-safe forward (unset -> skipped anyway).
+##  - user opt-out toggles (ROOT_CHECK, spectre_meltdown_check): forwarded so a user's
+##    skip setting survives confinement rather than being silently ignored.
+## NOT listed, on purpose: the SYSTEMCHECK_*/HELPER_SCRIPTS_PATH path+test seams (unset
+## in production; the confined run is the installed /usr tree) and the whole code-load
+## injection class (the point).
+systemcheck_env_allowlist=(
+  PATH HOME USER LOGNAME
+  XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+  DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP
+  TERM LANG
+  TMPDIR TMP TEMP TEMPDIR
+  WHONIX KICKSECURE PROFILE_SCRIPTS_WERE_SOURCED
+  NO_EXIT_ON_IP_FORWARDING_DETECTION CURL_TPO_PIN_CERT
+  ROOT_CHECK spectre_meltdown_check
+)
+
+systemcheck_build_clean_env() {
+  ## Populate the global array systemcheck_clean_env_args with 'NAME=VALUE' for each
+  ## allowlisted var that is SET and NON-EMPTY, read from the CURRENT env.
+  ## Skip unset/empty: an empty DISPLAY/WAYLAND_DISPLAY reads as "no display" and
+  ## makes yad a silent no-op; an empty XDG_RUNTIME_DIR misroutes the IPC dir; an
+  ## empty WAYLAND_DISPLAY can force GTK onto a dead Wayland backend.
+  ## No UTF-8 validation: these are controlled diagnostic/session values, and the
+  ## AppArmor profile (an explicit exec allowlist) does not grant iconv -- an iconv
+  ## check would be DENIED under confinement and silently drop EVERY var. A pathological
+  ## non-UTF-8 value (same-uid, self-inflicted) instead makes systemd-run abort LOUDLY,
+  ## which is preferable to silently dropping the var and letting its check mis-report.
+  systemcheck_clean_env_args=()
+  local name
+  for name in "${systemcheck_env_allowlist[@]}"; do
+    if [ -z "${!name:-}" ]; then
+      continue
+    fi
+    systemcheck_clean_env_args+=( "${name}=${!name}" )
+  done
+}
+
 systemcheck_confine_maybe() {
-  ## Run the checks under a W^X seccomp sandbox. The sandbox -- systemcheck.service's
-  ## property set, or the IDENTICAL systemd-run --property set here (a dist-ai drift
-  ## guard keeps them so) -- IS the hardening: it limits what a bug in systemcheck,
-  ## reached through the system state it parses, can do. It is NOT an environment or a
-  ## privilege boundary.
-  ## The environment is NEITHER cleaned NOR forwarded. A transient --user service (like
-  ## systemcheck.service) inherits the user MANAGER's environment, which already carries
-  ## the session's diagnostic state -- WHONIX/KICKSECURE, the TMPDIR/TMP/TEMP/TEMPDIR
-  ## quartet, DISPLAY, PROFILE_SCRIPTS_WERE_SOURCED and the rest -- i.e. the REAL session
-  ## systemcheck exists to inspect. Both entries run against that SAME manager env, so
-  ## autostart and interactive stay consistent.
-  ##  - same-uid env cleaning is POINTLESS: whoever can set the environment already runs
-  ##    as the user and can blind systemcheck other ways (alias, PATH, replace the
-  ##    binary), so sanitizing it blocks no attacker. The W^X sandbox is the hardening.
-  ##  - no --setenv forwarding of the caller shell env: a --user service does not inherit
-  ##    it anyway, forwarding would COPY the caller's LD_PRELOAD/BASH_ENV into the run,
-  ##    and -- worse -- abort the whole re-exec, since systemd-run rejects an exported
-  ##    bash function (BASH_FUNC_*%%, an invalid env name) or a non-UTF-8 value. A caller
-  ##    needing their exact shell env runs unconfined via SYSTEMCHECK_CONFINE=0.
-  ## Two entries:
-  ##  - autostart: systemcheck.service applies the sandbox to THIS process and sets
-  ##    SYSTEMCHECK_HARDENED=1, so there is nothing to re-exec -- fall through and run.
-  ##  - interactive: re-exec into a transient 'systemd --user' service with the same
-  ##    property set. Best-effort: no reachable user manager -> run UNCONFINED (the
-  ##    hardening self-check reports it) rather than refuse.
+  ## Run systemcheck's checks under a W^X seccomp sandbox with a CLEAN allowlisted
+  ## environment. Two confinement entries, ONE env model (systemcheck_build_clean_env):
+  ##  - autostart: systemcheck.service already applies the sandbox to THIS process,
+  ##    so swap to the clean env in place (SYSTEMCHECK_AUTOSTART_CONFINE=1).
+  ##  - interactive: re-exec into a transient 'systemd --user' scope carrying the SAME
+  ##    W^X property set as systemcheck.service (a dist-ai drift guard enforces they
+  ##    stay identical). Best-effort: no reachable user manager -> run UNCONFINED
+  ##    (the hardening self-check reports it) rather than refuse.
   ## The property set (incl. the load-bearing NoExecPaths) and its no_new_privs /
-  ## setuid consequences are documented in systemcheck.service.
+  ## setuid consequences are documented in systemcheck.service; short version:
+  ## no_new_privs stays OFF (the AppArmor man/pw-play transitions need it), so the
+  ## setuid sudo/pkexec checks route via privleap, not this confined process.
   ## Skip when:
-  ##  - SYSTEMCHECK_HARDENED=1 : already the sandboxed run (the unit, or the re-exec
-  ##    below, set it); loop guard.
+  ##  - SYSTEMCHECK_HARDENED=1 : this IS the clean confined run already; loop guard.
   ##  - SYSTEMCHECK_CONFINE=0  : explicit opt-out.
   if [ "${SYSTEMCHECK_HARDENED:-}" = "1" ]; then
     return 0
@@ -52,6 +94,15 @@ systemcheck_confine_maybe() {
   if [ "${SYSTEMCHECK_CONFINE:-1}" = "0" ]; then
     return 0
   fi
+
+  systemcheck_build_clean_env
+
+  ## style-ok: R-103  -- deliberate re-exec into the confined scope (the point).
+  if [ "${SYSTEMCHECK_AUTOSTART_CONFINE:-}" = "1" ]; then
+    exec env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
+      /usr/bin/systemcheck "$@"
+  fi
+
   if ! has systemd-run; then
     return 0
   fi
@@ -70,12 +121,13 @@ systemcheck_confine_maybe() {
     io_mode="--pipe"
   fi
 
-  ## style-ok: R-103  -- deliberate re-exec into the confined service (the point).
+  ## style-ok: R-103  -- deliberate re-exec into the confined scope (the point).
   ## style-ok: R-170  -- NoExecPaths below is a systemd directive value that MUST
   ##                     match systemcheck.service literally, not a shell temp path.
-  ## --expand-environment=no: the manager must NOT expand $VAR in the command arguments
-  ## (they are the user's literal CLI args). --setenv sets ONLY the loop guard; the rest
-  ## of the environment is the manager's, inherited by the service.
+  ## --expand-environment=no: the manager must NOT expand $VAR in the forwarded
+  ## command arguments (they are the user's literal CLI args). 'env -i' starts the
+  ## confined process from an empty env and sets ONLY the allowlist, so the transient
+  ## unit's manager-inherited block never reaches systemcheck.
   exec systemd-run \
     --user \
     "${io_mode}" \
@@ -83,14 +135,14 @@ systemcheck_confine_maybe() {
     --collect \
     --quiet \
     --expand-environment=no \
-    --setenv=SYSTEMCHECK_HARDENED=1 \
     --property=MemoryDenyWriteExecute=true \
     --property=SystemCallArchitectures=native \
     --property=LockPersonality=true \
     --property="SystemCallFilter=~memfd_create" \
     --property=SystemCallErrorNumber=EPERM \
     --property="NoExecPaths=/tmp /var/tmp /dev/shm" \
-    -- /usr/bin/systemcheck "$@"
+    -- env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
+    /usr/bin/systemcheck "$@"
 }
 
 main() {

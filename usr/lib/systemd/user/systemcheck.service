@@ -9,11 +9,12 @@ Type=exec
 ExecStart=systemcheck --autostart
 RemainAfterExit=true
 
-## Autostart confinement. This unit applies the W^X sandbox below to the process
-## directly, so the launcher has nothing to add: SYSTEMCHECK_HARDENED=1 is its loop
-## guard, so systemcheck_confine_maybe falls through and runs the checks here instead
-## of re-exec'ing. Keys on this sentinel, not INVOCATION_ID (which every unit sets).
-Environment=SYSTEMCHECK_HARDENED=1
+## Autostart confinement entry. This unit ALREADY applies the W^X sandbox below to
+## the process, so the launcher does NOT spin up a nested transient scope -- it cleans
+## the environment (allowlist; see systemcheck_build_clean_env) in place and re-execs
+## with SYSTEMCHECK_HARDENED=1 to run the checks here. Keys on this sentinel, not
+## INVOCATION_ID (which every systemd unit sets).
+Environment=SYSTEMCHECK_AUTOSTART_CONFINE=1
 
 ## W^X sandbox: MemoryDenyWriteExecute + SystemCallFilter install a seccomp filter
 ## (the process then reports Seccomp: 2). no_new_privs is deliberately kept OFF:
@@ -38,8 +39,8 @@ SystemCallFilter=~memfd_create
 SystemCallErrorNumber=EPERM
 NoExecPaths=/tmp /var/tmp /dev/shm
 
-## The environment is neither cleaned nor forwarded: this unit (and the interactive
-## re-exec) inherits the user MANAGER's environment, which already carries the session's
-## diagnostic state (WHONIX/KICKSECURE, TMPDIR, DISPLAY, PROFILE_SCRIPTS_WERE_SOURCED, ...)
-## that systemcheck inspects. At same uid env hygiene is no boundary -- see the rationale
-## in usr/bin/systemcheck. The W^X sandbox above is the hardening.
+## Environment hygiene is NOT a systemd directive here: the launcher
+## (systemcheck_build_clean_env) starts the confined run from 'env -i' and sets ONLY
+## an allowlist, so the code-load injection class is absent by construction. A denylist
+## of dangerous names would be non-exhaustive (open-ended interpreter env surfaces); the
+## allowlist cannot miss one. Same-uid re-exec: hygiene, not a privilege boundary.

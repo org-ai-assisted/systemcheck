@@ -239,8 +239,12 @@ check_tor_bootstrap_known_failure_cases() {
 <br/>(check_socks_port_open_test: ${check_socks_port_open_test})
 <br/>(Tor Circuit: ${tor_circuit_established_word})</p>"
    elif [ "${VM}" = "Whonix-Workstation" ]; then
+      ## Default empty so the unconditional read below survives nounset when
+      ## qubes_detected=true (on Qubes each Whonix-Workstation is network-isolated,
+      ## so the multiple-WS hint does not apply and stays omitted).
+      local multiple_whonix_ws_msg=""
       if [ "${qubes_detected}" = "false" ]; then
-         local multiple_whonix_ws_msg="<br/>- If you're running multiple Whonix-Workstations simultaneously, confirm that separate IP addresses are configured (see <a href=${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations>${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations</a>)."
+         multiple_whonix_ws_msg="<br/>- If you're running multiple Whonix-Workstations simultaneously, confirm that separate IP addresses are configured (see <a href=${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations>${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations</a>)."
       fi
       local MSG="<p>Tor Connection Result:
 <br/>Tor's Control Port could not be reached!

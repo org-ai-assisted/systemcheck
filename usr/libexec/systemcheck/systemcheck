@@ -346,11 +346,12 @@ systemcheck_main() {
    [ -v ROOT_CHECK ] || ROOT_CHECK=""
    ## Optional env overrides on the confinement allowlist: forwarded only when the
    ## caller set them, so unset on a normal run. Each is read bare by a check
-   ## (curl pin arg, IP-forwarding exit toggle, spectre/meltdown skip), so baseline
-   ## them like ROOT_CHECK or that read aborts under nounset.
+   ## (curl pin arg, IP-forwarding exit toggle), so baseline them like ROOT_CHECK or
+   ## that read aborts under nounset. Do NOT add a var whose OWN check already
+   ## self-defaults it with `[ -v X ] ||` (e.g. spectre_meltdown_check): a baseline
+   ## here pre-empts that `[ -v ]`, silently overriding the check's intended default.
    [ -v CURL_TPO_PIN_CERT ] || CURL_TPO_PIN_CERT=""
    [ -v NO_EXIT_ON_IP_FORWARDING_DETECTION ] || NO_EXIT_ON_IP_FORWARDING_DETECTION=""
-   [ -v spectre_meltdown_check ] || spectre_meltdown_check=""
 
    ## Shared diagnostic globals interpolated by error/status DUMP strings -- the
    ## tor-bootstrap ERR handler check_tor_bootstrap_script_error and the anondate

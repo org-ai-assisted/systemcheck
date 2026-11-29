@@ -336,11 +336,39 @@ systemcheck_main() {
    ## Progress-bar id: set only when a progress bar is opened; cleanup reads it
    ## to close one, so a run that opened none must still see it defined.
    [ -v progressbaridx ] || progressbaridx=""
+   ## Overall progress-percentage accumulator: systemcheck_progress_main_increment
+   ## reads it before its first increment, so baseline the numeric start.
+   [ -v PROGRESS_MAIN ] || PROGRESS_MAIN="0"
    ## Overall exit status: individual checks raise it to non-zero on failure;
    ## initialize the success baseline so cleanup can read it on a clean run.
    [ -v EXIT_CODE ] || EXIT_CODE="0"
    ## Optional env override to skip the root check.
    [ -v ROOT_CHECK ] || ROOT_CHECK=""
+
+   ## Shared diagnostic globals interpolated by error/status DUMP strings -- the
+   ## tor-bootstrap ERR handler check_tor_bootstrap_script_error and the anondate
+   ## result blocks. Each is set by a check, or by a sourced helper
+   ## (check_tor_bootstrap_status in helper-scripts), that may NOT have run when a
+   ## dump fires: a Tor-down failure path, or the ERR trap firing before the
+   ## assignment. Baseline them here, before any check runs, so a dump reads empty
+   ## instead of aborting the WHOLE run under nounset with 'unbound variable'; a
+   ## check that did run overwrites with the real value. Central registry over N
+   ## per-site ${var-} guards.
+   [ -v anondate_issue ] || anondate_issue=""
+   [ -v anondate_recommendation ] || anondate_recommendation=""
+   [ -v anondate_debugging_information ] || anondate_debugging_information=""
+   [ -v tor_bootstrap_percent ] || tor_bootstrap_percent=""
+   [ -v tor_circuit_established ] || tor_circuit_established=""
+   [ -v tor_circuit_established_word ] || tor_circuit_established_word=""
+   [ -v tor_bootstrap_timeout_type ] || tor_bootstrap_timeout_type=""
+   [ -v tor_bootstrap_status ] || tor_bootstrap_status=""
+   [ -v check_socks_port_open_test ] || check_socks_port_open_test=""
+   [ -v systemcheck_tor_bootstrap_waited_seconds ] || systemcheck_tor_bootstrap_waited_seconds=""
+   [ -v systemcheck_tor_bootstrap_wait_max ] || systemcheck_tor_bootstrap_wait_max=""
+   [ -v time_synchronization_status_word ] || time_synchronization_status_word=""
+   [ -v time_synchronization_msg ] || time_synchronization_msg=""
+   [ -v whonix_firewall_status_word ] || whonix_firewall_status_word=""
+   [ -v whonix_firewall_status_notification ] || whonix_firewall_status_notification=""
 
    ## This MUST be done before parse_cmd_options is called, or systemcheck
    ## may execute arbitrary Bash commands present in the 'verbose' env var.

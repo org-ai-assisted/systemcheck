@@ -139,6 +139,10 @@ systemcheck_confine_maybe() {
     --property="SystemCallFilter=~memfd_create" \
     --property=SystemCallErrorNumber=EPERM \
     --property="NoExecPaths=/tmp /var/tmp /dev/shm" \
+    --property=ProtectSystem=full \
+    --property=ProtectHome=read-only \
+    --property=RuntimeDirectory=flocker-temp-folder \
+    --property=RuntimeDirectoryPreserve=yes \
     -- env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
     /usr/bin/systemcheck "$@"
 }

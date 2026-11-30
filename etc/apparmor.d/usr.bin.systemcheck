@@ -141,9 +141,14 @@ include <tunables/global>
   /lib/*-linux-gnu/** mr,
   /lib/*/security/** mr,
   /lib/security/* mr,
-  owner /run/user/*/ r,
-  owner /run/user/*/flocker-temp-folder/ rw,
-  owner /run/user/*/flocker-temp-folder/* rwk,
+  ## lockfile.sh self-lock dir: the per-uid /run/flocker/<uid> under the ROOT-OWNED
+  ## /run/flocker parent (moved off /run/user). 'rw' on the dir for the mkdir/stat +
+  ## the ownership/symlink check, 'rwk' on the lock files for touch + the flock lock.
+  ## 'owner' matches the user-owned per-uid dir -- where the confined (unprivileged)
+  ## process actually writes; the root-owned parent means no user-planted symlink, and
+  ## the run has no dac_override to bypass it.
+  owner /run/flocker/*/ rw,
+  owner /run/flocker/*/* rwk,
   /run/desktop-config-dist/livecheck-lsblk r,
   /run/log/journal/ r,
   /run/log/journal/** r,

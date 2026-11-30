@@ -40,36 +40,32 @@ SystemCallErrorNumber=EPERM
 NoExecPaths=/tmp /var/tmp /dev/shm
 
 ## FS-view confinement. ProtectSystem=full read-only-mounts the integrity-critical
-## /usr /boot /etc, leaving /run /tmp /var writable (the msgcollector spool
-## /run/msgcollector/<uid> and the TEMP_DIR mktemp keep working with no carve-out).
-## ProtectHome=read-only adds /home + /run/user read-only, so a buggy or compromised
-## run cannot write the user's config or runtime dir.
+## /usr /boot /etc, leaving /run /tmp /var writable -- so the msgcollector spool,
+## the flock self-lock (${XDG_RUNTIME_DIR}/flocker-temp-folder) and the TEMP_DIR
+## mktemp all work with NO ReadWritePaths carve-out, independent of where the spool
+## lives.
 ##
-## The one write the run makes under /run/user is the flock self-lock dir
-## (${XDG_RUNTIME_DIR}/flocker-temp-folder, lockfile.sh), which ProtectHome would
-## make read-only. RuntimeDirectory=flocker-temp-folder carves exactly that subdir
-## back writable (user-owned, non-symlink -- lockfile.sh's own TOCTOU owner/symlink
-## checks pass), and RuntimeDirectoryPreserve=yes keeps it across runs so the lock
-## inode stays stable for cross-invocation mutual exclusion. The lock thus stays in
-## its correct per-uid /run/user location (lockfile.sh pins it there for TOCTOU
-## safety and is a shared helper) instead of being relocated. The UNCONFINED
-## fallback (no user manager: root / sessionless) has no namespace, so /run/user is
-## writable and the flock works there unchanged.
+## ProtectHome=read-only is a DEFERRED follow-up, deliberately NOT set yet: it would
+## read-only-mount /run/user, which the msgcollector spool STILL uses
+## (${XDG_RUNTIME_DIR}/msgcollector) until that spool pivots to the root-owned
+## /run/msgcollector/<uid> and the new msgcollector is PINNED (coupling: landing
+## ProtectHome against the old /run/user spool EROFS-breaks the GUI output path).
+## Re-add it together with RuntimeDirectory=flocker-temp-folder +
+## RuntimeDirectoryPreserve=yes (validated: they carve the flock dir back writable
+## under ProtectHome, lockfile.sh's TOCTOU owner/symlink checks still pass) ONCE the
+## pinned msgcollector writes /run/msgcollector/<uid>, never /run/user.
 ##
 ## strict is NOT used: it read-only-mounts /run too, forcing a ReadWritePaths with
 ## %U/%t specifiers that the interactive launcher's `systemd-run --property` path
 ## CANNOT expand (literal %t is not absolute -> "Invalid ReadWritePaths"), so the
-## two confinement sites could not stay byte-identical for the drift guard. Every
+## two confinement sites could not stay byte-identical for the drift guard. The
 ## directive here is specifier-free, so both sites match verbatim. ProcSubset /
 ## ProtectProc=invisible are NOT set: checks read /proc/sys, /proc/cmdline and
 ## /proc/1/cmdline (PID 1, root), which both would hide. InaccessiblePaths is
-## unused: a read-broad diagnostic has no fixed secret subtree to blank. All ride
+## unused: a read-broad diagnostic has no fixed secret subtree to blank. This rides
 ## the existing NoExecPaths user namespace, so no_new_privs stays off (the AppArmor
 ## man/pw-play transitions still work).
 ProtectSystem=full
-ProtectHome=read-only
-RuntimeDirectory=flocker-temp-folder
-RuntimeDirectoryPreserve=yes
 
 ## Environment hygiene is NOT a systemd directive here: the launcher
 ## (systemcheck_build_clean_env) starts the confined run from 'env -i' and sets ONLY

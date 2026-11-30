@@ -71,6 +71,55 @@ systemcheck_build_clean_env() {
   done
 }
 
+systemcheck_extract_allow_unconfined() {
+  ## --allow-unconfined is a LAUNCHER flag (it gates the unconfined fallback in
+  ## systemcheck_confine_maybe), NOT an orchestrator option, so pull it out of the
+  ## args before anything forwards them to the confined re-exec or the orchestrator
+  ## (neither understands it). A '--' ends option parsing (POSIX), so an
+  ## --allow-unconfined AFTER it is a literal argument and is kept. Sets the globals
+  ## systemcheck_allow_unconfined (0/1) and systemcheck_forward_args (the rest).
+  systemcheck_allow_unconfined=0
+  systemcheck_forward_args=()
+  local past_ddash=0 arg
+  for arg in "$@"; do
+    if [ "${past_ddash}" = "0" ] && [ "${arg}" = "--allow-unconfined" ]; then
+      systemcheck_allow_unconfined=1
+      continue
+    fi
+    if [ "${past_ddash}" = "0" ] && [ "${arg}" = "--" ]; then
+      past_ddash=1
+    fi
+    systemcheck_forward_args+=( "${arg}" )
+  done
+}
+
+systemcheck_refuse_unconfined() {
+  ## No sandbox is possible (no systemd-run, or no reachable per-user systemd
+  ## manager). Fail CLOSED: explain the common causes, state the BOUNDED risk, show
+  ## the override, and exit non-zero -- never run silently unconfined by default.
+  local reason
+  if has systemd-run; then
+    reason="no reachable per-user systemd manager (systemctl --user)"
+  else
+    reason="systemd-run is not available"
+  fi
+  printf '%s\n' \
+    "systemcheck: ERROR: cannot establish the W^X/seccomp sandbox: ${reason}." \
+    "" \
+    "This happens when systemcheck runs with no per-user systemd session, e.g.:" \
+    "  - as root, or in a system (non-session) context;" \
+    "  - over ssh with no login session and no lingering (loginctl enable-linger USER);" \
+    "  - in a minimal container or an early-boot / sessionless environment." \
+    "" \
+    "Risk: the checks would run at your normal privileges with NO memory W^X and no" \
+    "syscall filter. That sandbox is defense-in-depth; systemcheck processes no" \
+    "untrusted input, so this is a hardening regression, not a direct exploit path." \
+    "" \
+    "To run anyway, without the sandbox:" \
+    "  systemcheck --allow-unconfined        (or set SYSTEMCHECK_CONFINE=0)" >&2
+  exit 1
+}
+
 systemcheck_confine_maybe() {
   ## Run systemcheck's checks under a W^X seccomp sandbox with a CLEAN allowlisted
   ## environment. Two confinement entries, ONE env model (systemcheck_build_clean_env)
@@ -80,8 +129,9 @@ systemcheck_confine_maybe() {
   ##    process, so swap to the clean env in place (SYSTEMCHECK_AUTOSTART_CONFINE=1).
   ##  - interactive: re-exec into a transient 'systemd --user' scope named
   ##    systemcheck-run-<pid> so the SAME single-source drop-in merges into it.
-  ##    Best-effort: no reachable user manager -> run UNCONFINED (the hardening
-  ##    self-check reports it) rather than refuse.
+  ##    Fail CLOSED: when confinement is impossible (no systemd-run, or no reachable
+  ##    user manager) the run is REFUSED with an explanation + the override, not run
+  ##    silently unconfined. --allow-unconfined (or SYSTEMCHECK_CONFINE=0) overrides.
   ## The hardening set (incl. the load-bearing NoExecPaths) and its no_new_privs /
   ## setuid consequences are documented in systemcheck-.service.d/hardening.conf; short
   ## version: no_new_privs stays OFF (the AppArmor man/pw-play transitions need it), so
@@ -104,12 +154,19 @@ systemcheck_confine_maybe() {
       /usr/bin/systemcheck "$@"
   fi
 
-  if ! has systemd-run; then
-    return 0
-  fi
-  ## Reachable user manager? (root or a sessionless environment has none.)
-  if ! systemctl --user show-environment >/dev/null 2>&1; then
-    return 0
+  ## Confinement needs systemd-run AND a reachable per-user systemd manager (root
+  ## and sessionless environments have no manager). When either is missing the W^X
+  ## sandbox cannot be set up: refuse (fail closed) unless --allow-unconfined was
+  ## given -- then run unconfined with a loud one-line warning. SYSTEMCHECK_CONFINE=0
+  ## and the already-hardened re-exec have already returned above.
+  if ! has systemd-run || ! systemctl --user show-environment >/dev/null 2>&1; then
+    if [ "${systemcheck_allow_unconfined:-0}" = "1" ]; then
+      printf '%s\n' \
+        "systemcheck: WARNING: running UNCONFINED (--allow-unconfined): the W^X +" \
+        "seccomp + FS sandbox is NOT active for this run." >&2
+      return 0
+    fi
+    systemcheck_refuse_unconfined
   fi
 
   ## PTY only when ALL THREE std fds are terminals; otherwise --pipe, so a
@@ -154,8 +211,14 @@ main() {
   shopt -s shift_verbose
   export LC_ALL=C
 
-  ## Confine this run (W^X) unless already confined / no user manager; re-execs
-  ## and does not return when it confines.
+  ## Pull the launcher-only --allow-unconfined flag out of the args before anything
+  ## forwards them (the confined re-exec and the orchestrator neither accept it).
+  systemcheck_extract_allow_unconfined "$@"
+  set -- "${systemcheck_forward_args[@]}"
+
+  ## Confine this run (W^X) unless already confined / opted out. Re-execs (does not
+  ## return) when it confines; EXITS non-zero when confinement is impossible and
+  ## --allow-unconfined was not given; returns to run unconfined only when allowed.
   systemcheck_confine_maybe "$@"
 
   #set -x

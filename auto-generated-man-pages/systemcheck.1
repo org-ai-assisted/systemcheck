@@ -1,6 +1,6 @@
 .\" generated with Ronn-NG/v0.10.1
 .\" http://github.com/apjanke/ronn-ng/tree/0.10.1
-.TH "SYSTEMCHECK" "1" "January 2020" "systemcheck" "systemcheck Manual"
+.TH "SYSTEMCHECK" "1" "November 2026" "systemcheck" "systemcheck Manual"
 .SH "NAME"
 \fBsystemcheck\fR \- checks security status
 .SH "SYNOPSIS"
@@ -36,9 +36,19 @@ Deactivates output auto detection\. Enables cli output\.
 \-\-ci
 .IP
 CI / automated\-test mode\. Silences or decreases the severity of several test failures that are expected in CI\.
+.IP "\(bu" 4
+\-\-allow\-unconfined
+.IP
+Run even when the W^X/seccomp self\-sandbox cannot be established (no per\-user systemd manager, e\.g\. as root, over ssh without a login session, or in a minimal container)\. By default \fBsystemcheck\fR refuses in that case rather than run unconfined\. The sandbox is defense\-in\-depth; \fBsystemcheck\fR processes no untrusted input, so running unconfined is a hardening regression, not a direct exploit path\. Equivalent to setting \fBSYSTEMCHECK_CONFINE=0\fR\.
+.IP "" 0
+.SH "ENVIRONMENT"
+.IP "\(bu" 4
+SYSTEMCHECK_CONFINE
+.IP
+Set to \fB0\fR to skip the W^X/seccomp self\-sandbox entirely (same effect as \fB\-\-allow\-unconfined\fR)\. Unset or any other value keeps confinement on\.
 .IP "" 0
 .SH "EXIT CODES"
-0 Success
+0 Success or canceled via GUI cancel button\.
 .P
 1 Error
 .P

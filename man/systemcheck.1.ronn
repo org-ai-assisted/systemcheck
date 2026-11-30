@@ -45,6 +45,22 @@ which are important for security.
     CI / automated-test mode. Silences or decreases the severity of several
     test failures that are expected in CI.
 
+  * --allow-unconfined
+
+    Run even when the W^X/seccomp self-sandbox cannot be established (no per-user
+    systemd manager, e.g. as root, over ssh without a login session, or in a
+    minimal container). By default `systemcheck` refuses in that case rather than
+    run unconfined. The sandbox is defense-in-depth; `systemcheck` processes no
+    untrusted input, so running unconfined is a hardening regression, not a direct
+    exploit path. Equivalent to setting `SYSTEMCHECK_CONFINE=0`.
+
+## ENVIRONMENT
+
+  * SYSTEMCHECK_CONFINE
+
+    Set to `0` to skip the W^X/seccomp self-sandbox entirely (same effect as
+    `--allow-unconfined`). Unset or any other value keeps confinement on.
+
 ## EXIT CODES
 0 Success or canceled via GUI cancel button.
 

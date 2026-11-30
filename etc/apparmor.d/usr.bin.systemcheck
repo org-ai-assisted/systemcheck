@@ -12,6 +12,8 @@ include <tunables/global>
   include <abstractions/dbus>
   include <abstractions/fonts>
   include <abstractions/tor-circuit-established-check>
+  ## msgcollector client spool -- single source of truth in the msgcollector package.
+  include <abstractions/msgcollector-spool>
   include if exists <abstractions/totem>
   include <abstractions/ubuntu-konsole>
   include <local/usr.bin.systemcheck>
@@ -139,11 +141,6 @@ include <tunables/global>
   /lib/*-linux-gnu/** mr,
   /lib/*/security/** mr,
   /lib/security/* mr,
-  ## msgcollector spool: root-owned /run/msgcollector/<uid>, per-uid 0700 (off /run/user,
-  ## created by the user-runtime-dir@.service spool-mount drop-in). owner-qualified: the
-  ## confined client only ever touches its own uid's spool.
-  owner /run/msgcollector/[0-9]*/ rwk,
-  owner /run/msgcollector/[0-9]*/** rwk,
   owner /run/user/*/ r,
   owner /run/user/*/flocker-temp-folder/ rw,
   owner /run/user/*/flocker-temp-folder/* rwk,

@@ -84,8 +84,13 @@ systemcheck_extract_allow_unconfined() {
   ## CLI flag. SYSTEMCHECK_ALLOW_UNCONFINED is the exported marker that carries the
   ## intent across it (set by the allow branch below), exactly as SYSTEMCHECK_HARDENED=1
   ## carries the confined path across the same re-exec. Seed the global from it so the
-  ## re-exec'd pass still runs unconfined instead of refusing.
-  if [ "${SYSTEMCHECK_ALLOW_UNCONFINED:-}" = "1" ]; then
+  ## re-exec'd pass still runs unconfined instead of refusing -- but ONLY inside that
+  ## re-exec, detected by lockfile.sh's FLOCKER sentinel (set only by its exec). A
+  ## caller-preset marker on a FIRST pass (FLOCKER unset) is IGNORED: honoring it
+  ## would be an undocumented bypass of the fail-closed default. The documented
+  ## overrides stay the --allow-unconfined flag and SYSTEMCHECK_CONFINE=0; this marker
+  ## is launcher-internal, never a user knob.
+  if [ -n "${FLOCKER:-}" ] && [ "${SYSTEMCHECK_ALLOW_UNCONFINED:-}" = "1" ]; then
     systemcheck_allow_unconfined=1
   else
     systemcheck_allow_unconfined=0
@@ -172,13 +177,14 @@ systemcheck_confine_maybe() {
   ## and the already-hardened re-exec have already returned above.
   if ! has systemd-run || ! systemctl --user show-environment >/dev/null 2>&1; then
     if [ "${systemcheck_allow_unconfined:-0}" = "1" ]; then
-      ## Persist the intent across the lockfile.sh self-lock re-exec (it drops the
-      ## stripped CLI flag from "$@"), mirroring SYSTEMCHECK_HARDENED=1 on the
-      ## confined path. Without this the re-exec'd pass sees no flag, re-enters
-      ## refuse, and exits 1 -- so the flag would print a warning then still fail.
-      ## Warn ONCE: the re-exec'd pass finds the marker already set and does not
-      ## repeat it.
-      if [ "${SYSTEMCHECK_ALLOW_UNCONFINED:-}" != "1" ]; then
+      ## Warn + persist the marker ONCE, on the FIRST pass (pre-lockfile, FLOCKER
+      ## unset). The lockfile.sh re-exec (FLOCKER set) inherits the exported marker
+      ## and the extractor re-authorizes from it, so the re-exec'd pass runs on with
+      ## no duplicate warning -- mirroring SYSTEMCHECK_HARDENED=1 on the confined
+      ## path. Without this the re-exec'd pass sees no flag, re-enters refuse and
+      ## exits 1. Keying the warn-once on FLOCKER (not the marker's value) keeps the
+      ## warning honest even if a caller preset the marker.
+      if [ -z "${FLOCKER:-}" ]; then
         printf '%s\n' \
           "systemcheck: WARNING: running UNCONFINED (--allow-unconfined): the W^X +" \
           "seccomp + FS sandbox is NOT active for this run." >&2

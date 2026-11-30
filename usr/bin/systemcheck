@@ -78,7 +78,18 @@ systemcheck_extract_allow_unconfined() {
   ## (neither understands it). A '--' ends option parsing (POSIX), so an
   ## --allow-unconfined AFTER it is a literal argument and is kept. Sets the globals
   ## systemcheck_allow_unconfined (0/1) and systemcheck_forward_args (the rest).
-  systemcheck_allow_unconfined=0
+  ##
+  ## The lockfile.sh self-lock re-exec (exec env FLOCKER=... flock ... "${0}"
+  ## "${@}") re-runs this launcher with the ALREADY-STRIPPED args, dropping the
+  ## CLI flag. SYSTEMCHECK_ALLOW_UNCONFINED is the exported marker that carries the
+  ## intent across it (set by the allow branch below), exactly as SYSTEMCHECK_HARDENED=1
+  ## carries the confined path across the same re-exec. Seed the global from it so the
+  ## re-exec'd pass still runs unconfined instead of refusing.
+  if [ "${SYSTEMCHECK_ALLOW_UNCONFINED:-}" = "1" ]; then
+    systemcheck_allow_unconfined=1
+  else
+    systemcheck_allow_unconfined=0
+  fi
   systemcheck_forward_args=()
   local past_ddash=0 arg
   for arg in "$@"; do
@@ -161,9 +172,18 @@ systemcheck_confine_maybe() {
   ## and the already-hardened re-exec have already returned above.
   if ! has systemd-run || ! systemctl --user show-environment >/dev/null 2>&1; then
     if [ "${systemcheck_allow_unconfined:-0}" = "1" ]; then
-      printf '%s\n' \
-        "systemcheck: WARNING: running UNCONFINED (--allow-unconfined): the W^X +" \
-        "seccomp + FS sandbox is NOT active for this run." >&2
+      ## Persist the intent across the lockfile.sh self-lock re-exec (it drops the
+      ## stripped CLI flag from "$@"), mirroring SYSTEMCHECK_HARDENED=1 on the
+      ## confined path. Without this the re-exec'd pass sees no flag, re-enters
+      ## refuse, and exits 1 -- so the flag would print a warning then still fail.
+      ## Warn ONCE: the re-exec'd pass finds the marker already set and does not
+      ## repeat it.
+      if [ "${SYSTEMCHECK_ALLOW_UNCONFINED:-}" != "1" ]; then
+        printf '%s\n' \
+          "systemcheck: WARNING: running UNCONFINED (--allow-unconfined): the W^X +" \
+          "seccomp + FS sandbox is NOT active for this run." >&2
+        export SYSTEMCHECK_ALLOW_UNCONFINED=1
+      fi
       return 0
     fi
     systemcheck_refuse_unconfined

@@ -52,14 +52,18 @@ which are important for security.
     minimal container). By default `systemcheck` refuses in that case rather than
     run unconfined. The sandbox is defense-in-depth; `systemcheck` processes no
     untrusted input, so running unconfined is a hardening regression, not a direct
-    exploit path. Equivalent to setting `SYSTEMCHECK_CONFINE=0`.
+    exploit path. This affects ONLY the case where the sandbox cannot be
+    established; when confinement is possible it is still applied. To disable the
+    sandbox unconditionally, use `SYSTEMCHECK_CONFINE=0` (see ENVIRONMENT).
 
 ## ENVIRONMENT
 
   * SYSTEMCHECK_CONFINE
 
-    Set to `0` to skip the W^X/seccomp self-sandbox entirely (same effect as
-    `--allow-unconfined`). Unset or any other value keeps confinement on.
+    Set to `0` to skip the W^X/seccomp self-sandbox entirely, even when
+    confinement is possible. Broader than `--allow-unconfined`, which only permits
+    an unconfined run when the sandbox cannot be established. Unset or any other
+    value keeps confinement on.
 
 ## EXIT CODES
 0 Success or canceled via GUI cancel button.

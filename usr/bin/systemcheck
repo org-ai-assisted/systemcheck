@@ -73,28 +73,20 @@ systemcheck_build_clean_env() {
 
 systemcheck_extract_allow_unconfined() {
   ## --allow-unconfined is a LAUNCHER flag (it gates the unconfined fallback in
-  ## systemcheck_confine_maybe), NOT an orchestrator option, so pull it out of the
-  ## args before anything forwards them to the confined re-exec or the orchestrator
-  ## (neither understands it). A '--' ends option parsing (POSIX), so an
-  ## --allow-unconfined AFTER it is a literal argument and is kept. Sets the globals
-  ## systemcheck_allow_unconfined (0/1) and systemcheck_forward_args (the rest).
+  ## systemcheck_confine_maybe), NOT an orchestrator option. The orchestrator does
+  ## not understand it, so systemcheck_forward_args is the args with the flag removed
+  ## and is what the orchestrator is invoked with. A '--' ends option parsing (POSIX),
+  ## so an --allow-unconfined AFTER it is a literal argument and is kept.
   ##
-  ## The lockfile.sh self-lock re-exec (exec env FLOCKER=... flock ... "${0}"
-  ## "${@}") re-runs this launcher with the ALREADY-STRIPPED args, dropping the
-  ## CLI flag. SYSTEMCHECK_ALLOW_UNCONFINED is the exported marker that carries the
-  ## intent across it (set by the allow branch below), exactly as SYSTEMCHECK_HARDENED=1
-  ## carries the confined path across the same re-exec. Seed the global from it so the
-  ## re-exec'd pass still runs unconfined instead of refusing -- but ONLY inside that
-  ## re-exec, detected by lockfile.sh's FLOCKER sentinel (set only by its exec). A
-  ## caller-preset marker on a FIRST pass (FLOCKER unset) is IGNORED: honoring it
-  ## would be an undocumented bypass of the fail-closed default. The documented
-  ## overrides stay the --allow-unconfined flag and SYSTEMCHECK_CONFINE=0; this marker
-  ## is launcher-internal, never a user knob.
-  if [ -n "${FLOCKER:-}" ] && [ "${SYSTEMCHECK_ALLOW_UNCONFINED:-}" = "1" ]; then
-    systemcheck_allow_unconfined=1
-  else
-    systemcheck_allow_unconfined=0
-  fi
+  ## The authorization is read ONLY from the CLI flag -- never from the environment.
+  ## It survives the lockfile.sh self-lock re-exec (exec env FLOCKER=... flock ...
+  ## "${0}" "${@}") because main() keeps the flag in "$@" across that re-exec (it is
+  ## stripped only at the orchestrator hand-off), so the re-exec'd pass re-reads it
+  ## here from argv and re-authorizes. No inheritable env marker is used: a caller
+  ## cannot preset one to flip the fail-closed default (and could not gain anything
+  ## if they could -- the documented SYSTEMCHECK_CONFINE=0 already lets a same-uid
+  ## caller opt out of confinement outright).
+  systemcheck_allow_unconfined=0
   systemcheck_forward_args=()
   local past_ddash=0 arg
   for arg in "$@"; do
@@ -177,18 +169,20 @@ systemcheck_confine_maybe() {
   ## and the already-hardened re-exec have already returned above.
   if ! has systemd-run || ! systemctl --user show-environment >/dev/null 2>&1; then
     if [ "${systemcheck_allow_unconfined:-0}" = "1" ]; then
-      ## Warn + persist the marker ONCE, on the FIRST pass (pre-lockfile, FLOCKER
-      ## unset). The lockfile.sh re-exec (FLOCKER set) inherits the exported marker
-      ## and the extractor re-authorizes from it, so the re-exec'd pass runs on with
-      ## no duplicate warning -- mirroring SYSTEMCHECK_HARDENED=1 on the confined
-      ## path. Without this the re-exec'd pass sees no flag, re-enters refuse and
-      ## exits 1. Keying the warn-once on FLOCKER (not the marker's value) keeps the
-      ## warning honest even if a caller preset the marker.
-      if [ -z "${FLOCKER:-}" ]; then
+      ## Authorization rides the --allow-unconfined flag in the forwarded args across
+      ## the lockfile.sh re-exec (main() strips it only at the orchestrator), so the
+      ## re-exec'd pass re-authorizes from argv -- no env marker, nothing a caller can
+      ## preset to flip the fail-closed default.
+      ##
+      ## Warn ONCE, on the first pass. lockfile.sh re-execs with FLOCKER="${0}", so
+      ## FLOCKER != "${0}" marks the pass BEFORE that re-exec; the re-exec'd pass
+      ## (FLOCKER == "${0}") stays silent. This is the warning's gate only, never the
+      ## authorization's: a caller forging FLOCKER == "${0}" merely drops the warning
+      ## (the run is still flag-authorized), it cannot create an unconfined run.
+      if [ "${FLOCKER:-}" != "${0}" ]; then
         printf '%s\n' \
           "systemcheck: WARNING: running UNCONFINED (--allow-unconfined): the W^X +" \
           "seccomp + FS sandbox is NOT active for this run." >&2
-        export SYSTEMCHECK_ALLOW_UNCONFINED=1
       fi
       return 0
     fi
@@ -237,10 +231,13 @@ main() {
   shopt -s shift_verbose
   export LC_ALL=C
 
-  ## Pull the launcher-only --allow-unconfined flag out of the args before anything
-  ## forwards them (the confined re-exec and the orchestrator neither accept it).
+  ## Parse the launcher-only --allow-unconfined flag. "$@" is NOT stripped here: the
+  ## flag must ride the lockfile.sh self-lock re-exec below so the re-exec'd pass
+  ## re-authorizes the unconfined run from argv (see systemcheck_extract_allow_unconfined).
+  ## It is dropped only at the orchestrator hand-off, via systemcheck_forward_args --
+  ## the orchestrator is the one consumer that does not accept it (the confined
+  ## re-exec forwards it harmlessly and strips it at its own orchestrator hand-off).
   systemcheck_extract_allow_unconfined "$@"
-  set -- "${systemcheck_forward_args[@]}"
 
   ## Confine this run (W^X) unless already confined / opted out. Re-execs (does not
   ## return) when it confines; EXITS non-zero when confinement is impossible and
@@ -265,9 +262,10 @@ main() {
   if [ -o xtrace ]; then
     ## NOTE: Not using 'bash -x' as this would disable AppArmor.
     ## XXX: Might add a superfluous ':xtrace'.
-    env SHELLOPTS="${SHELLOPTS-}:xtrace" /usr/libexec/systemcheck/systemcheck "$@"
+    env SHELLOPTS="${SHELLOPTS-}:xtrace" \
+      /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
   else
-    /usr/libexec/systemcheck/systemcheck "$@"
+    /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
   fi
 }
 

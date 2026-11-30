@@ -73,17 +73,19 @@ systemcheck_build_clean_env() {
 
 systemcheck_confine_maybe() {
   ## Run systemcheck's checks under a W^X seccomp sandbox with a CLEAN allowlisted
-  ## environment. Two confinement entries, ONE env model (systemcheck_build_clean_env):
-  ##  - autostart: systemcheck.service already applies the sandbox to THIS process,
-  ##    so swap to the clean env in place (SYSTEMCHECK_AUTOSTART_CONFINE=1).
-  ##  - interactive: re-exec into a transient 'systemd --user' scope carrying the SAME
-  ##    W^X property set as systemcheck.service (a dist-ai drift guard enforces they
-  ##    stay identical). Best-effort: no reachable user manager -> run UNCONFINED
-  ##    (the hardening self-check reports it) rather than refuse.
-  ## The property set (incl. the load-bearing NoExecPaths) and its no_new_privs /
-  ## setuid consequences are documented in systemcheck.service; short version:
-  ## no_new_privs stays OFF (the AppArmor man/pw-play transitions need it), so the
-  ## setuid sudo/pkexec checks route via privleap, not this confined process.
+  ## environment. Two confinement entries, ONE env model (systemcheck_build_clean_env)
+  ## and ONE hardening source (the drop-in systemcheck-.service.d/hardening.conf,
+  ## merged by systemd into both entries via the dash-prefix match):
+  ##  - autostart: systemcheck-autostart.service already applies the sandbox to THIS
+  ##    process, so swap to the clean env in place (SYSTEMCHECK_AUTOSTART_CONFINE=1).
+  ##  - interactive: re-exec into a transient 'systemd --user' scope named
+  ##    systemcheck-run-<pid> so the SAME single-source drop-in merges into it.
+  ##    Best-effort: no reachable user manager -> run UNCONFINED (the hardening
+  ##    self-check reports it) rather than refuse.
+  ## The hardening set (incl. the load-bearing NoExecPaths) and its no_new_privs /
+  ## setuid consequences are documented in systemcheck-.service.d/hardening.conf; short
+  ## version: no_new_privs stays OFF (the AppArmor man/pw-play transitions need it), so
+  ## the setuid sudo/pkexec checks route via privleap, not this confined process.
   ## Skip when:
   ##  - SYSTEMCHECK_HARDENED=1 : this IS the clean confined run already; loop guard.
   ##  - SYSTEMCHECK_CONFINE=0  : explicit opt-out.
@@ -121,8 +123,12 @@ systemcheck_confine_maybe() {
   fi
 
   ## style-ok: R-103  -- deliberate re-exec into the confined scope (the point).
-  ## style-ok: R-170  -- NoExecPaths below is a systemd directive value that MUST
-  ##                     match systemcheck.service literally, not a shell temp path.
+  ## The W^X + FS hardening is NOT repeated here: the transient unit is named
+  ## systemcheck-run-<pid> so systemd merges the single-source drop-in
+  ## systemcheck-.service.d/hardening.conf into it by the dash-prefix match (the same
+  ## drop-in systemcheck-autostart.service uses) -- expressed ONCE, cannot drift.
+  ## <pid> ($$) is unique among live processes, so concurrent interactive runs never
+  ## collide on the unit name.
   ## --expand-environment=no: the manager must NOT expand $VAR in the forwarded
   ## command arguments (they are the user's literal CLI args). 'env -i' starts the
   ## confined process from an empty env and sets ONLY the allowlist, so the transient
@@ -134,16 +140,7 @@ systemcheck_confine_maybe() {
     --collect \
     --quiet \
     --expand-environment=no \
-    --property=MemoryDenyWriteExecute=true \
-    --property=SystemCallArchitectures=native \
-    --property=LockPersonality=true \
-    --property="SystemCallFilter=~memfd_create" \
-    --property=SystemCallErrorNumber=EPERM \
-    --property="NoExecPaths=/tmp /var/tmp /dev/shm" \
-    --property=ProtectSystem=full \
-    --property=ProtectHome=read-only \
-    --property=RuntimeDirectory=flocker-temp-folder \
-    --property=RuntimeDirectoryPreserve=yes \
+    --unit="systemcheck-run-$$.service" \
     -- env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
     /usr/bin/systemcheck "$@"
 }

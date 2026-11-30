@@ -1,0 +1,19 @@
+## Copyright (C) 2025 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+[Unit]
+Description=System health checker (user service)
+
+[Service]
+Type=exec
+ExecStart=systemcheck --autostart
+RemainAfterExit=true
+
+## Autostart confinement entry. The W^X + FS sandbox is NOT inline here: it lives in
+## the single-source drop-in systemcheck-.service.d/hardening.conf, which systemd
+## merges into this unit (and into the interactive launcher's transient
+## systemcheck-run-<pid>.service) by the dash-prefix match. This unit only cleans the
+## environment (allowlist; see systemcheck_build_clean_env) in place and re-execs with
+## SYSTEMCHECK_HARDENED=1 to run the checks here. Keys on this sentinel, not
+## INVOCATION_ID (which every systemd unit sets).
+Environment=SYSTEMCHECK_AUTOSTART_CONFINE=1

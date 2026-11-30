@@ -24,8 +24,9 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 ## Groups:
 ##  - identity/path: locate binaries (PATH), config + ~/.msgcollector (HOME), identity.
 ##  - user-manager transport: LOAD-BEARING -- gates ALL GUI output (the confined run
-##    probes 'systemctl --user is-active msgcollector-gui.service') AND the msgcollector
-##    spool IPC dir (${XDG_RUNTIME_DIR}/msgcollector) the client drops messages into.
+##    probes 'systemctl --user is-active msgcollector-gui.service') AND locates the flock
+##    self-lock dir (${XDG_RUNTIME_DIR}/flocker-temp-folder, lockfile.sh). The msgcollector
+##    spool is the root-owned /run/msgcollector/<uid> (NOT XDG-rooted), reached regardless.
 ##    ALL GUI (progress bar, popups, dialogs) is rendered by a SEPARATE session daemon
 ##    with its OWN env, so no DISPLAY/WAYLAND/XAUTHORITY is forwarded from here.
 ##  - diagnostic: system state the checks INSPECT, set by PAM/session and never by
@@ -53,8 +54,8 @@ systemcheck_env_allowlist=(
 systemcheck_build_clean_env() {
   ## Populate the global array systemcheck_clean_env_args with 'NAME=VALUE' for each
   ## allowlisted var that is SET and NON-EMPTY, read from the CURRENT env.
-  ## Skip unset/empty: an empty XDG_RUNTIME_DIR misroutes the msgcollector spool IPC
-  ## dir; an empty DBUS_SESSION_BUS_ADDRESS breaks the 'systemctl --user' GUI probe.
+  ## Skip unset/empty: an empty XDG_RUNTIME_DIR misroutes the flock self-lock dir
+  ## (lockfile.sh); an empty DBUS_SESSION_BUS_ADDRESS breaks the 'systemctl --user' GUI probe.
   ## No UTF-8 validation: these are controlled diagnostic/session values, and the
   ## AppArmor profile (an explicit exec allowlist) does not grant iconv -- an iconv
   ## check would be DENIED under confinement and silently drop EVERY var. A pathological

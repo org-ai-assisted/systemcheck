@@ -137,7 +137,13 @@ check_service_logs() {
   ## Neutralize HTML metacharacters in untrusted journal content BEFORE
   ## br_add inserts '<br />' tags. This output is later rendered in the GUI;
   ## stcatn (piped first) strips ANSI, not HTML.
-  sanitize-string -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" > "${TMPDIR}/journalctl_match_filtered.txt.tmp"
+  ##
+  ## --no-block sanitizes line by line. Service logs are attacker-influenceable,
+  ## and a whole-blob pass lets an unclosed '<tag' in one journal record delete
+  ## everything up to the next '>' (or EOF) -- silently HIDING later matched
+  ## error lines from this security report. Per-line bounds the deletion to the
+  ## offending record (check_critical_logs already passes --no-block).
+  sanitize-string --no-block -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" > "${TMPDIR}/journalctl_match_filtered.txt.tmp"
   mv -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" "${TMPDIR}/journalctl_match_filtered.txt"
 
   stcatn "${TMPDIR}/journalctl_match_filtered.txt" | sort --unique | br_add

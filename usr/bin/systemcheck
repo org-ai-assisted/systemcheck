@@ -14,6 +14,10 @@ fi
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/has.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 
+## provides shellopts_with_xtrace
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/xtrace.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
+
 ## Clean-env ALLOWLIST for the confined run. The confined systemcheck starts from
 ## 'env -i' (empty) and receives ONLY these names, so the code-load injection class
 ## (LD_*, GCONV_PATH, BASH_ENV/SHELLOPTS, PYTHON*, PERL5*, IFS, ...) is absent by
@@ -262,8 +266,8 @@ main() {
 
   if [ -o xtrace ]; then
     ## NOTE: Not using 'bash -x' as this would disable AppArmor.
-    ## XXX: Might add a superfluous ':xtrace'.
-    env SHELLOPTS="${SHELLOPTS-}:xtrace" \
+    ## shellopts_with_xtrace dedupes ':xtrace' so the child enables it exactly once.
+    env SHELLOPTS="$(shellopts_with_xtrace)" \
       /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
   else
     /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"

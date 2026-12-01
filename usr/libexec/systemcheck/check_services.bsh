@@ -228,12 +228,17 @@ apply_journal_max_lines() {
       printf '%s' "${input}"
       return 0
    fi
-   total="$(printf '%s\n' "${result}" | grep --count '')" || true
+   ## Count + slice via an array, NOT 'printf | head': head closes the pipe after
+   ## ${max} lines, SIGPIPE-ing the feeding printf (write error), which aborts the
+   ## command substitution under errexit+pipefail.
+   local -a journal_lines=()
+   mapfile -t journal_lines <<< "${result}"
+   total="${#journal_lines[@]}"
    if [ "${total}" -le "${max}" ]; then
       printf '%s' "${input}"
       return 0
    fi
-   result="$(printf '%s\n' "${result}" | head --lines "${max}")"
+   result="$(printf '%s\n' "${journal_lines[@]:0:${max}}")"
    result="${result}"$'\n'"[... journal truncated: showing first ${max} of ${total} lines (--journal-max-lines) ...]"
    printf '%s' "${result}" | br_add
 }

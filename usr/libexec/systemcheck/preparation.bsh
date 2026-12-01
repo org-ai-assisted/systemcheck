@@ -522,7 +522,7 @@ get_local_derivative_version() {
    derivative_build_version="Could not read derivative Build Version File. (Code: 3) Please report this bug!"
    derivative_build_version_detection_success="false"
 
-   local build_version_file
+   local build_version_file=""
    if [ -f "/usr/share/whonix/build_version" ]; then
       ## Legacy.
       build_version_file="/usr/share/whonix/build_version"

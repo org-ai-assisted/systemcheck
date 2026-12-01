@@ -213,6 +213,50 @@ input_notification() {
    fi
 }
 
+msgdispatcher_spool_fail_closed() {
+   ## Fail closed when a msgcollector daemon is live but its spool IPC directory
+   ## is not usable, instead of letting a later spool write fail cryptically or
+   ## strand messages the daemon never reads.
+   ##
+   ## Only a LIVE daemon makes the spool load-bearing: with none, CLI output
+   ## takes msgcollector's --onlyecho path and never touches the spool, so an
+   ## absent spool is harmless there and must NOT error (headless/CLI/chroot).
+   ## 'msgdispatcher_init' has already run 'folder_init' (sets
+   ## ${msgcollector_run_dir}) and latched the liveness flags.
+   ##
+   ## Forward-only: tests the CURRENT resolved ${msgcollector_run_dir}, never a
+   ## hardcoded prior location. It does NOT detect a daemon that predates the
+   ## pivot yet still has an accessible new spool (its watch path is not
+   ## observable from here) -- that one-time, re-login-cleared degradation is
+   ## accepted and documented in msgcollector's postinst.
+   ##
+   ## The spool is the broken component, so the message goes to stderr, not
+   ## through msgcollector.
+   if [ "${msgdispatcher_running_x}" != "true" ] \
+      && [ "${msgdispatcher_running_cli}" != "true" ]; then
+      return 0
+   fi
+   if [ ! -d "${msgcollector_run_dir}" ]; then
+      ## New spool absent while a daemon runs: the daemon is bound to the
+      ## pre-upgrade spool location (the per-login mount has not provisioned the
+      ## new path for this session).
+      printf '%s\n' \
+         "${0}: ERROR: a msgcollector daemon is running but its spool directory is absent:" \
+         "  ${msgcollector_run_dir}" \
+         "The running daemon is still bound to the pre-upgrade spool location." \
+         "Restart the user unit:  systemctl --user restart msgcollector-gui.service" \
+         "or reboot, then re-run systemcheck." >&2
+      exit 1
+   fi
+   if [ ! -w "${msgcollector_run_dir}" ] || [ ! -x "${msgcollector_run_dir}" ]; then
+      printf '%s\n' \
+         "${0}: ERROR: the msgcollector spool directory is not accessible:" \
+         "  ${msgcollector_run_dir}" \
+         "systemcheck cannot deliver messages through it." >&2
+      exit 1
+   fi
+}
+
 check_login_environment() {
   if [ "${PROFILE_SCRIPTS_WERE_SOURCED-}" != 'yes' ]; then
     MSG="<p>You do not appear to be running systemcheck in a 'login environment'. Most tests will likely fail. Please log in as the user you wish to run systemcheck as, then run systemcheck from there.</p>"
@@ -513,6 +557,11 @@ preparation() {
    ## 'input_detection' must run first because 'msgdispatcher_init' depends on it.
    systemcheck_run_function input_detection
    systemcheck_run_function msgdispatcher_init
+   ## Fail closed if a msgcollector daemon is live but its spool IPC target is
+   ## unusable (stale pre-pivot daemon / inaccessible spool). Called directly,
+   ## NOT via systemcheck_run_function: a broken message channel is fatal and
+   ## must not be skippable.
+   msgdispatcher_spool_fail_closed
    systemcheck_run_function virtualizer_detection
    systemcheck_run_function sysmaint_state_detection
    systemcheck_run_function systemcheck_session_detection

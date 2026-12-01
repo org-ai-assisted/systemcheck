@@ -324,6 +324,7 @@ systemcheck_main() {
    [ -v systemcheck_ignore_failed_units_cli ] || systemcheck_ignore_failed_units_cli=""
    [ -v systemcheck_journal_ignore_fixed_cli ] || systemcheck_journal_ignore_fixed_cli=""
    [ -v systemcheck_journal_ignore_match_cli ] || systemcheck_journal_ignore_match_cli=""
+   [ -v systemcheck_journal_max_lines_cli ] || systemcheck_journal_max_lines_cli=""
    ## Cross-check detection flag (set by check_network_interfaces); default a
    ## baseline so a consumer check run alone or before it does not read it unset.
    [ -v systemcheck_external_network_found ] || systemcheck_external_network_found="unknown"

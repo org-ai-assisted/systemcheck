@@ -209,6 +209,35 @@ apply_journal_ignore_cli() {
    printf '%s' "${result}" | br_add
 }
 
+apply_journal_max_lines() {
+   ## Cap the emitted journal lines at --journal-max-lines N. Default (empty) is
+   ## NO cap -- the full journal is shown. A long-lived machine's boot journal is
+   ## O(size); emitting every matched line through msgcollector costs minutes, so
+   ## CI / automated runs pass a small N. Appends a note when it truncates.
+   local input result total max
+   input="${1:-}"
+   max="${systemcheck_journal_max_lines_cli:-}"
+   if [ -z "${max}" ]; then
+      printf '%s' "${input}"
+      return 0
+   fi
+   ## Strip per-line '<br>' render tags to count/cut real journal lines, then
+   ## br_add re-tags for rendering (same approach as apply_journal_ignore_cli).
+   result="${input//<br>/}"
+   if [[ "${result}" =~ ^[[:space:]]*$ ]]; then
+      printf '%s' "${input}"
+      return 0
+   fi
+   total="$(printf '%s\n' "${result}" | grep --count '')" || true
+   if [ "${total}" -le "${max}" ]; then
+      printf '%s' "${input}"
+      return 0
+   fi
+   result="$(printf '%s\n' "${result}" | head --lines "${max}")"
+   result="${result}"$'\n'"[... journal truncated: showing first ${max} of ${total} lines (--journal-max-lines) ...]"
+   printf '%s' "${result}" | br_add
+}
+
 check_journal() {
    local log_output last_boot_log_output critical_output \
       last_boot_critical_output MSG
@@ -244,6 +273,8 @@ check_journal() {
    ## We intentionally do not filter the *_critical_output vars.
    log_output="$(apply_journal_ignore_cli "${log_output}")"
    last_boot_log_output="$(apply_journal_ignore_cli "${last_boot_log_output}")"
+   log_output="$(apply_journal_max_lines "${log_output}")"
+   last_boot_log_output="$(apply_journal_max_lines "${last_boot_log_output}")"
 
    local if_you_know_what_you_are_doing_msg
    if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"

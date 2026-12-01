@@ -612,6 +612,11 @@ preparation() {
       qubes_detected="false"
    fi
 
+   ## Only the qubes_detected branch sets this (from qubesdb); default it so a
+   ## non-Qubes host does not abort under nounset in a check that reads it
+   ## unconditionally (e.g. check_warrant_canary).
+   [ -v qubes_vm_persistence ] || qubes_vm_persistence=""
+
    ## 'input_detection' must run first because 'msgdispatcher_init' depends on it.
    systemcheck_run_function input_detection
    systemcheck_run_function msgdispatcher_init

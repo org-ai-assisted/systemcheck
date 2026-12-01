@@ -4,7 +4,7 @@
 ## See the file COPYING for copying conditions.
 
 ## Globals are set and consumed by 'systemcheck'.
-# shellcheck disable=SC2154
+# shellcheck disable=SC2154,SC2034
 
 ## style-ok: no-strict
 ## style-ok: R-003
@@ -47,4 +47,7 @@ check_systemcheck_hardening() {
 <br>
 The transient systemd hardening scope did not apply -- most likely no user service manager was reachable. The checks still run, but the seccomp sandbox is not active for this run.</p>"
    emit_message warning "${MSG}"
+   ## Match the package warning convention (peer checks set this): an unhardened
+   ## run is a degraded state, so fail the overall exit code.
+   EXIT_CODE="1"
 }

@@ -135,7 +135,7 @@ check_service_logs() {
   fi
 
   ## Neutralize HTML metacharacters in untrusted journal content BEFORE
-  ## br_add inserts '<br />' tags. This output is later rendered in the GUI;
+  ## br_add inserts '<br>' tags. This output is later rendered in the GUI;
   ## stcatn (piped first) strips ANSI, not HTML.
   ##
   ## --no-block sanitizes line by line. Service logs are attacker-influenceable,

@@ -421,7 +421,7 @@ emit_status_line() {
    ## The label is a clickable link in the GUI and "text (url)" on the CLI
    ## (msgcollector translates <a href>); the STATUS word is colored (<font
    ## color> -> terminal color); and any newline in the trailing body becomes
-   ## a <br/> on the CLI.
+   ## a <br> on the CLI.
    ##
    ## $1 - severity: info | warning | error
    ## $2 - label text (also the link text)
@@ -438,7 +438,7 @@ emit_status_line() {
    color="$4"
    status="$5"
    trailing="${6:-}"
-   trailing="${trailing//$'\n'/<br/>}"
+   trailing="${trailing//$'\n'/<br>}"
    if [ -z "${url}" ]; then
       label="${text}"
    else

@@ -45,9 +45,9 @@ check_privleap_group_membership() {
 
    local remediation
    remediation="$(remediation_instructions "adduser ${who_ami} privleap")"
-   MSG="<p>Account '${who_ami}' cannot use <a href=\"https://www.kicksecure.com/wiki/Privleap\">privleap</a> and is not a member of group 'privleap'. Some applications will not function properly.<br />
-<br />
-Possible fix:<br />
+   MSG="<p>Account '${who_ami}' cannot use <a href=\"https://www.kicksecure.com/wiki/Privleap\">privleap</a> and is not a member of group 'privleap'. Some applications will not function properly.<br>
+<br>
+Possible fix:<br>
 ${remediation}</p>"
    emit_message warning "${MSG}"
 }

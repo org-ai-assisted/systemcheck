@@ -35,18 +35,18 @@ check_network_interfaces() {
 
       systemcheck_external_network_found=false
       local MSG="\
-<p>Network Interfaces Check Result: No external network interface found.<br />
-<br />
-Recommendation:<br />
-https://www.kicksecure.com/wiki/Troubleshooting<br />
-<br />
-Debugging information:<br />
-Command<br />
-<code>ip -o addr show scope global</code><br />
-did not show any output<br />
-<br />
+<p>Network Interfaces Check Result: No external network interface found.<br>
+<br>
+Recommendation:<br>
+https://www.kicksecure.com/wiki/Troubleshooting<br>
+<br>
+Debugging information:<br>
+Command<br>
+<code>ip -o addr show scope global</code><br>
+did not show any output<br>
+<br>
 If this error happens only during upgrading or is transient this error can be safely ignored.
-<br />
+<br>
 ${if_you_know_what_you_are_doing_msg}</p>"
       emit_message warning "${MSG}"
       EXIT_CODE="1"
@@ -83,19 +83,19 @@ ${if_you_know_what_you_are_doing_msg}</p>"
       systemcheck_external_network_found=false
       local remediation
       remediation="$(remediation_instructions "systemctl restart networking")"
-      local MSG="<p>Network Interfaces Check Result: network interface <code>eth0</code> not up!<br />
-<br />
+      local MSG="<p>Network Interfaces Check Result: network interface <code>eth0</code> not up!<br>
+<br>
 Recommendation: try to manually start ${PROJECT_NAME} networking.
-<br />${remediation}
-<br />Or reboot.<br />
-<br />
-Debugging information:<br />
-Command<br />
-<code>cat /sys/class/net/eth0/carrier</code><br />
-failed.<br />
-<br />
+<br>${remediation}
+<br>Or reboot.<br>
+<br>
+Debugging information:<br>
+Command<br>
+<code>cat /sys/class/net/eth0/carrier</code><br>
+failed.<br>
+<br>
 If this error happens only during upgrading or is transient this error can be safely ignored.
-<br />
+<br>
 ${if_you_know_what_you_are_doing_msg}</p>"
       emit_message warning "${MSG}"
       EXIT_CODE="1"

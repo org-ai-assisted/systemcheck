@@ -70,11 +70,11 @@ check_system_ready_shared() {
          ## No need to list the offending units here, check_services.bsh does
          ## that already.
          local MSG="<p>System ready check (${type}) Result: Failed.
-<br/>
-<br/>Debugging information:
-<br/>Command:
-<br/>${system_ready_check_help_text_cmd}
-<br/>result: '<code>${result}</code>'</p>"
+<br>
+<br>Debugging information:
+<br>Command:
+<br>${system_ready_check_help_text_cmd}
+<br>result: '<code>${result}</code>'</p>"
          emit_message warning "${MSG}"
          return 0
       fi

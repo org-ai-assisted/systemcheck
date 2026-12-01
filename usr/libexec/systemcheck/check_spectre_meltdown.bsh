@@ -38,15 +38,15 @@ check_spectre_meltdown() {
       local MSG="<p>Spectre Meltdown Test Result: not vulnerable, ${status_ok}</p>"
       run_if_verbose emit_message info "${MSG}"
    else
-      local MSG="<p>Spectre Meltdown Test Result: Vulnerable.<br />
-<br />
-Technical information:<br />
-<code>spectre-meltdown-checker --paranoid</code><br />
-exited with code <code>${spectre_meltdown_checker_exit_code}</code>.<br />
-<br />
-Recommendation:<br />
-See <a href=${PROJECT_HOMEPAGE}/wiki/Spectre_Meltdown>${PROJECT_HOMEPAGE}/wiki/Spectre_Meltdown</a>.<br />
-<br />
+      local MSG="<p>Spectre Meltdown Test Result: Vulnerable.<br>
+<br>
+Technical information:<br>
+<code>spectre-meltdown-checker --paranoid</code><br>
+exited with code <code>${spectre_meltdown_checker_exit_code}</code>.<br>
+<br>
+Recommendation:<br>
+See <a href=${PROJECT_HOMEPAGE}/wiki/Spectre_Meltdown>${PROJECT_HOMEPAGE}/wiki/Spectre_Meltdown</a>.<br>
+<br>
 ${if_you_know_what_you_are_doing_msg}</p>"
       emit_message warning "${MSG}"
       EXIT_CODE="1"

@@ -232,26 +232,34 @@ msgdispatcher_spool_fail_closed() {
    ##
    ## The spool is the broken component, so the message goes to stderr, not
    ## through msgcollector.
-   if [ "${msgdispatcher_running_x}" != "true" ] \
-      && [ "${msgdispatcher_running_cli}" != "true" ]; then
+   ##
+   ## systemcheck runs under nounset (systemcheck_main). These three globals are
+   ## msgcollector-owned, set only when 'msgdispatcher_init' runs -- which is
+   ## reached via systemcheck_run_function and so honors --skip. Read them with
+   ## defaults so a '--skip msgdispatcher_init' run does not abort here with a
+   ## raw 'unbound variable'; with no liveness known, assume no daemon and
+   ## proceed (matches msgcollector's daemonless --onlyecho path).
+   local spool_dir="${msgcollector_run_dir:-}"
+   if [ "${msgdispatcher_running_x:-false}" != "true" ] \
+      && [ "${msgdispatcher_running_cli:-false}" != "true" ]; then
       return 0
    fi
-   if [ ! -d "${msgcollector_run_dir}" ]; then
+   if [ ! -d "${spool_dir}" ]; then
       ## New spool absent while a daemon runs: the daemon is bound to the
       ## pre-upgrade spool location (the per-login mount has not provisioned the
       ## new path for this session).
       printf '%s\n' \
          "${0}: ERROR: a msgcollector daemon is running but its spool directory is absent:" \
-         "  ${msgcollector_run_dir}" \
+         "  ${spool_dir}" \
          "The running daemon is still bound to the pre-upgrade spool location." \
          "Restart the user unit:  systemctl --user restart msgcollector-gui.service" \
          "or reboot, then re-run systemcheck." >&2
       exit 1
    fi
-   if [ ! -w "${msgcollector_run_dir}" ] || [ ! -x "${msgcollector_run_dir}" ]; then
+   if [ ! -w "${spool_dir}" ] || [ ! -x "${spool_dir}" ]; then
       printf '%s\n' \
          "${0}: ERROR: the msgcollector spool directory is not accessible:" \
-         "  ${msgcollector_run_dir}" \
+         "  ${spool_dir}" \
          "systemcheck cannot deliver messages through it." >&2
       exit 1
    fi

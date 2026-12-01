@@ -4,6 +4,16 @@
 [Unit]
 Description=System health checker (user service)
 
+## Renamed from systemcheck.service (released 52.7-1..53.3-1): the shared W^X/FS
+## hardening is a SINGLE dash-prefix drop-in (systemcheck-.service.d), which cannot
+## match the dash-less 'systemcheck.service' -- the autostart unit and the interactive
+## systemcheck-run-<pid>.service must share one name prefix. The old name is NOT
+## aliased back: a native 'Alias=systemcheck.service' would not restore a prior
+## 'mask systemcheck.service' anyway (masking an alias does not block starting via the
+## primary name), and a postinst mask-migration is backwards-compat code that the
+## no-legacy rule puts to the operator. Standard autostart disable (XDG Hidden=true in
+## ~/.config/autostart/systemcheck.desktop) is unaffected by the rename.
+
 [Service]
 Type=exec
 ExecStart=systemcheck --autostart

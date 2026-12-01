@@ -215,6 +215,14 @@ systemcheck_confine_maybe() {
   ## command arguments (they are the user's literal CLI args). 'env -i' starts the
   ## confined process from an empty env and sets ONLY the allowlist, so the transient
   ## unit's manager-inherited block never reaches systemcheck.
+  ##
+  ## --collect reaps the unit after it completes (even on failure), but ONLY when
+  ## the waiting systemd-run client survives to trigger it. If that client is
+  ## killed mid-run, a 'failed' systemcheck-run-<pid> lingers; a later run that
+  ## reuses this PID would then hit 'unit already exists' and run NO checks. Clear
+  ## any such stale same-named unit first (no-op when absent). The name stays
+  ## systemcheck-run-<pid> so the systemcheck-.service.d hardening drop-in merges.
+  systemctl --user reset-failed "systemcheck-run-$$.service" 2>/dev/null || true
   exec systemd-run \
     --user \
     "${io_mode}" \

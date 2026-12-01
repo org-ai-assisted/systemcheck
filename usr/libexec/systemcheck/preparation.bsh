@@ -28,6 +28,53 @@ systemcheck_autostart_functions+=" cleanup "
 ## success/result lines so users get one unmistakable, consistent indicator.
 status_ok='<font color="green">OK.</font>'
 
+## --- Trusted ownership facts (FS-confinement root-unmap workaround) ---
+## systemcheck's checks run inside a mount user namespace (hardening.conf) that
+## UNMAPS root: a direct 'stat' there shows every root-owned path as the overflow
+## uid (nobody), so an in-process ownership check (check_tempdir, check_su_access,
+## check_warrant_canary) false-fails on a healthy system. The UNCONFINED privleapd
+## (leaprun trusted-path-facts) stats the fixed security-critical path set OUTSIDE
+## that namespace and returns the real on-disk owner. Mode (%a) is NOT distorted,
+## but rides the same source so every ownership check reads one consistent place.
+declare -gA systemcheck_trusted_facts=()
+systemcheck_trusted_facts_loaded="0"
+
+systemcheck_load_trusted_facts() {
+   ## Lazily populate systemcheck_trusted_facts (path -> "%U\t%u\t%G\t%g\t%a"). A
+   ## failed leaprun leaves the cache empty; the accessor then signals unavailable
+   ## rather than fall through to a direct stat (which would reintroduce the
+   ## root-unmap false result under confinement).
+   [ "${systemcheck_trusted_facts_loaded}" = "1" ] && return 0
+   systemcheck_trusted_facts_loaded="1"
+   local out path rest
+   out="$(leaprun trusted-path-facts 2>/dev/null)" || return 0
+   while IFS=$'\t' read -r path rest; do
+      [ -n "${path}" ] || continue
+      systemcheck_trusted_facts["${path}"]="${rest}"
+   done <<< "${out}"
+}
+
+systemcheck_stat_trusted() {
+   ## Set st_owner/st_uid/st_group/st_gid/st_mode for $1. Under confinement
+   ## (SYSTEMCHECK_HARDENED=1) read the UNCONFINED privleapd facts; otherwise a
+   ## direct stat is correct (no namespace). Return 1 if the path is missing or
+   ## the trusted facts are unavailable, so the caller reports indeterminate --
+   ## never a false pass/fail.
+   local path="${1}" fact out
+   st_owner="" ; st_uid="" ; st_group="" ; st_gid="" ; st_mode=""
+   if [ "${SYSTEMCHECK_HARDENED:-}" = "1" ]; then
+      systemcheck_load_trusted_facts
+      fact="${systemcheck_trusted_facts[${path}]:-}"
+      [ -n "${fact}" ] || return 1
+      [ "${fact}" = "MISSING" ] && return 1
+      IFS=$'\t' read -r st_owner st_uid st_group st_gid st_mode <<< "${fact}"
+      return 0
+   fi
+   out="$(stat --format='%U'$'\t''%u'$'\t''%G'$'\t''%g'$'\t''%a' -- "${path}" 2>/dev/null)" || return 1
+   IFS=$'\t' read -r st_owner st_uid st_group st_gid st_mode <<< "${out}"
+   return 0
+}
+
 run_if_verbose() {
    if [ "${verbose}" -ge "1" ]; then
       "$@"

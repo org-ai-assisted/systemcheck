@@ -98,9 +98,11 @@ If this warning happens only after boot or is transient it can be safely ignored
         return 0
     fi
 
-    local canary_unixtime_file_owner
-    canary_unixtime_file_owner=$(stat -c "%U" -- "/var/lib/canary/canary-unixtime.txt")
-    if [ ! "${canary_unixtime_file_owner}" = "canary" ]; then
+    ## Owner from the trusted (unconfined) facts: a direct stat under the
+    ## FS-confinement userns shows the canary-owned file as nobody. A missing file
+    ## or unavailable facts also route to the permission-issue path.
+    if ! systemcheck_stat_trusted "/var/lib/canary/canary-unixtime.txt" \
+      || [ ! "${st_owner}" = "canary" ]; then
       canary_folder_permission_issues
       return 0
     fi

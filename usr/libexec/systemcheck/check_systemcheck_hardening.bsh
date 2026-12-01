@@ -38,12 +38,12 @@ check_systemcheck_hardening() {
       ## (Seccomp: 2). Do NOT attribute it to systemcheck -- under --allow-unconfined no
       ## systemcheck filter is installed yet an INHERITED parent filter reads Seccomp: 2
       ## identically, so "systemcheck is running confined" would overclaim.
-      local MSG="<p>Hardening Check Result: a seccomp filter is active for this process. ${status_ok}</p>"
+      local MSG="<p>Hardening Check Result: ${status_ok} A seccomp filter is active for this process.</p>"
       run_if_verbose emit_message info "${MSG}"
       return 0
    fi
 
-   local MSG="<p>Hardening Check Result: systemcheck is running WITHOUT its seccomp sandbox.
+   local MSG="<p>Hardening Check Result: no seccomp sandbox active.
 <br>
 The transient systemd hardening scope did not apply -- most likely no user service manager was reachable. The checks still run, but the seccomp sandbox is not active for this run.</p>"
    emit_message warning "${MSG}"

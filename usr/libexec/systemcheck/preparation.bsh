@@ -246,14 +246,17 @@ msgdispatcher_spool_fail_closed() {
    fi
    if [ ! -d "${spool_dir}" ]; then
       ## New spool absent while a daemon runs: the daemon is bound to the
-      ## pre-upgrade spool location (the per-login mount has not provisioned the
-      ## new path for this session).
+      ## pre-upgrade spool location. The new spool is a root-owned per-login
+      ## mount provisioned by the system user-runtime-dir@.service drop-in, NOT
+      ## by the user daemon -- so a 'systemctl --user restart' cannot create it
+      ## (it would only crash-loop the daemon against the missing directory).
+      ## Re-login (re-runs the provisioning drop-in) or reboot is the remedy.
       printf '%s\n' \
          "${0}: ERROR: a msgcollector daemon is running but its spool directory is absent:" \
          "  ${spool_dir}" \
-         "The running daemon is still bound to the pre-upgrade spool location." \
-         "Restart the user unit:  systemctl --user restart msgcollector-gui.service" \
-         "or reboot, then re-run systemcheck." >&2
+         "The running daemon is bound to the pre-upgrade spool location, and the" \
+         "new spool is provisioned only at login, not by the daemon. Log out and" \
+         "log back in, or reboot, then re-run systemcheck." >&2
       exit 1
    fi
    if [ ! -w "${spool_dir}" ] || [ ! -x "${spool_dir}" ]; then

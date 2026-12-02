@@ -86,7 +86,7 @@ check_tor_bootstrap_init() {
    [ -v TOR_BOOTSTRAP_PERCENT_OLD ] || TOR_BOOTSTRAP_PERCENT_OLD=""
    [ -v tor_bootstrap_in_progress_passive_popup_shown ] || tor_bootstrap_in_progress_passive_popup_shown=""
 
-   ## sets: check_bootstrap_script
+   ## sets: check_bootstrap_privleap_action
    ## sets: lastpid
    ## sets: tor_bootstrap_percent
    ## sets: tor_bootstrap_status
@@ -301,7 +301,7 @@ check_tor_bootstrap_unknown_failure_cases() {
    fi
 
    local MSG="<p>Tor Connection Result:
-<br>${check_bootstrap_script} ERROR:
+<br>${check_bootstrap_privleap_action} ERROR:
 <br>tor_circuit_established_check_exit_code: ${tor_circuit_established_check_exit_code}
 <br>(tor_bootstrap_status: ${tor_bootstrap_status})
 <br>(check_socks_port_open_test: ${check_socks_port_open_test})

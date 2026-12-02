@@ -86,7 +86,7 @@ read_journal_bounded() {
   ## source_config (30_default.conf) normally sets these; fall back to the same
   ## sane defaults so a direct call WITHOUT main/source_config (a unit test, or a
   ## host lacking the shipped conf) stays bounded and nounset-safe.
-  local max="${systemcheck_journal_max_lines:-100000}"
+  local max="${systemcheck_journal_max_lines:-10000}"
   local t="${systemcheck_journal_read_timeout:-120}"
   local -a reader=( leaprun "${action}" )
   ## timeout can only wrap a real external command -- the privleap client is one.

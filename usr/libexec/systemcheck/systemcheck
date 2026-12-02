@@ -327,7 +327,7 @@ systemcheck_main() {
    [ -v systemcheck_journal_max_lines_cli ] || systemcheck_journal_max_lines_cli=""
    ## Config (30_default.conf) normally sets these; default them so a run without
    ## the shipped conf (e.g. a test harness) still has the journal-read bound.
-   [ -v systemcheck_journal_max_lines ] || systemcheck_journal_max_lines="100000"
+   [ -v systemcheck_journal_max_lines ] || systemcheck_journal_max_lines="10000"
    [ -v systemcheck_journal_read_timeout ] || systemcheck_journal_read_timeout="120"
    ## Cross-check detection flag (set by check_network_interfaces); default a
    ## baseline so a consumer check run alone or before it does not read it unset.

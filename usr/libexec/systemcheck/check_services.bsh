@@ -212,7 +212,7 @@ apply_journal_ignore_cli() {
 apply_journal_max_lines() {
    ## Cap the emitted journal lines at the FIRST N (head -- boot messages matter
    ## most). --journal-max-lines overrides the config default
-   ## systemcheck_journal_max_lines (30_default.conf, 100000); 0 = no cap.
+   ## systemcheck_journal_max_lines (30_default.conf, 10000); 0 = no cap.
    ## Emitting every matched line through msgcollector is O(size) and costs
    ## minutes on a long-lived machine. Appends a note when it truncates.
    ## (log-checker head-bounds the READ itself; this bounds the display.)

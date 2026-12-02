@@ -210,14 +210,17 @@ apply_journal_ignore_cli() {
 }
 
 apply_journal_max_lines() {
-   ## Cap the emitted journal lines at --journal-max-lines N. Default (empty) is
-   ## NO cap -- the full journal is shown. A long-lived machine's boot journal is
-   ## O(size); emitting every matched line through msgcollector costs minutes, so
-   ## CI / automated runs pass a small N. Appends a note when it truncates.
+   ## Cap the emitted journal lines at the FIRST N (head -- boot messages matter
+   ## most). --journal-max-lines overrides the config default
+   ## systemcheck_journal_max_lines (30_default.conf, 100000); 0 = no cap.
+   ## Emitting every matched line through msgcollector is O(size) and costs
+   ## minutes on a long-lived machine. Appends a note when it truncates.
+   ## (log-checker head-bounds the READ itself; this bounds the display.)
    local input result total max
    input="${1:-}"
    max="${systemcheck_journal_max_lines_cli:-}"
-   if [ -z "${max}" ]; then
+   [ -n "${max}" ] || max="${systemcheck_journal_max_lines:-}"
+   if [ -z "${max}" ] || [ "${max}" = "0" ]; then
       printf '%s' "${input}"
       return 0
    fi
@@ -243,6 +246,21 @@ apply_journal_max_lines() {
    printf '%s' "${result}" | br_add
 }
 
+journal_leaprun() {
+   ## Run a log-checker leaprun read under the generous wall-clock BACKSTOP
+   ## (systemcheck_journal_read_timeout; 0 = none). The PRIMARY bound is the head
+   ## line-cap inside log-checker; this only catches the rare case that does not
+   ## suffice (e.g. a wedged journalctl). A timeout exit (124/137) propagates to
+   ## the caller's journal_read_rc handling, which WARNS -- never a false OK.
+   ## timeout wraps only the real external client; a shell-function stub (unit
+   ## tests) cannot be timed out and needs no backstop.
+   if [ "${systemcheck_journal_read_timeout:-0}" = "0" ] || [ "$(type -t leaprun)" != "file" ]; then
+      leaprun "$@"
+   else
+      timeout --kill-after=10 "${systemcheck_journal_read_timeout}" leaprun "$@"
+   fi
+}
+
 check_journal() {
    local log_output last_boot_log_output critical_output \
       last_boot_critical_output MSG
@@ -258,10 +276,10 @@ check_journal() {
    ## Log output from log-checker has already been suitably sanitized.
    local journal_read_rc=0 journal_read_err="" journal_err_file
    journal_err_file="$(mktemp)"
-   log_output="$(leaprun log-checker-check_service_logs_this_boot 2>"${journal_err_file}")" || journal_read_rc="${?}"
-   critical_output="$(leaprun log-checker-check_critical_logs 2>>"${journal_err_file}")" || journal_read_rc="${?}"
-   last_boot_log_output="$(leaprun log-checker-check_service_logs_last_boot 2>>"${journal_err_file}")" || journal_read_rc="${?}"
-   last_boot_critical_output="$(leaprun log-checker-check_critical_logs 2>>"${journal_err_file}")" || journal_read_rc="${?}"
+   log_output="$(journal_leaprun log-checker-check_service_logs_this_boot 2>"${journal_err_file}")" || journal_read_rc="${?}"
+   critical_output="$(journal_leaprun log-checker-check_critical_logs 2>>"${journal_err_file}")" || journal_read_rc="${?}"
+   last_boot_log_output="$(journal_leaprun log-checker-check_service_logs_last_boot 2>>"${journal_err_file}")" || journal_read_rc="${?}"
+   last_boot_critical_output="$(journal_leaprun log-checker-check_critical_logs 2>>"${journal_err_file}")" || journal_read_rc="${?}"
    journal_read_err="$(cat -- "${journal_err_file}" 2>/dev/null)"
    safe-rm --force -- "${journal_err_file}"
 

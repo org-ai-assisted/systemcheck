@@ -83,6 +83,8 @@ check_tor_bootstrap_init() {
    is_whole_number "${systemcheck_tor_bootstrap_error_max:-}" || systemcheck_tor_bootstrap_error_max="5"
    [ -v started_tor_bootstrap_progress_bar ] || started_tor_bootstrap_progress_bar="0"
    is_whole_number "${PROGRESS:-}" || PROGRESS=""
+   [ -v TOR_BOOTSTRAP_PERCENT_OLD ] || TOR_BOOTSTRAP_PERCENT_OLD=""
+   [ -v tor_bootstrap_in_progress_passive_popup_shown ] || tor_bootstrap_in_progress_passive_popup_shown=""
 
    ## sets: check_bootstrap_script
    ## sets: lastpid

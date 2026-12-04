@@ -5,9 +5,9 @@
 # See the file COPYING for copying conditions.
 
 ## Fetches the warrant canary and verifies it with a DETACHED OpenPGP signature
-## via sqv (sequoia-sqv), replacing the old signify-openbsd embedded-signature path.
-##   GET <base>/canary.txt?virtualizer=<virt>  -> /var/lib/canary/canary.txt     (counted)
-##   GET <base>/canary.txt.asc                 -> /var/lib/canary/canary.txt.asc (uncounted)
+## via sqv (sequoia-sqv).
+##   GET <base>/canary.txt?virtualizer=<virt>  -> /var/lib/canary/canary.txt
+##   GET <base>/canary.txt.asc                 -> /var/lib/canary/canary.txt.asc
 ##   sqv --keyring=/usr/share/keyrings/derivative.asc \
 ##       --signature-file=/var/lib/canary/canary.txt.asc /var/lib/canary/canary.txt
 ## Only the cryptographically VERIFIED canary.txt is parsed for the freshness unixtime.
@@ -78,8 +78,7 @@ def main():
     url = sys.argv[1]
 
     ## The detached signature is fetched from the SAME canary.txt path with the
-    ## query string dropped, plus a .asc suffix: <base>/canary.txt.asc. It carries
-    ## no ?virtualizer= and is NOT counted server-side.
+    ## query string dropped, plus a .asc suffix: <base>/canary.txt.asc.
     asc_url = url.split('?', 1)[0] + '.asc'
 
     socket_ip = "127.0.0.1"
@@ -115,7 +114,7 @@ def main():
     keyring = "/usr/share/keyrings/derivative.asc"
     timeout_seconds = 5
 
-    ## Fetch the message (counted) and the detached signature (uncounted).
+    ## Fetch the message and the detached signature.
     message_body = fetch(url, proxies, canary_txt)
     fetch(asc_url, proxies, canary_txt_asc)
 

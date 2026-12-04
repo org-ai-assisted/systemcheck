@@ -92,9 +92,9 @@ canary_preparation() {
    ## Testing.
    #virtualizer=apitest
 
-   ## New openpgp-detached format: fetch the canary MESSAGE at /canary.txt (counted);
-   ## canary-download derives the detached /canary.txt.asc (uncounted) from this URL.
-   ## Old /canary (embed.sig) stays dual-served for systemcheck still in the field.
+   ## openpgp-detached format: fetch the canary MESSAGE at /canary.txt; canary-download
+   ## derives the detached signature URL /canary.txt.asc from it.
+   ## /canary (embed.sig) is also served, for embedded-signature clients.
    canary_api_link=""
    canary_api_link+="${canary_base_api_link}"
    canary_api_link+="/"

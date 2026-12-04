@@ -1,31 +1,288 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
 
-## style-ok: no-strict -- 'export LC_ALL=C' omitted by design.
+## provides was_executed
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+  printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+  exit 1
+fi
+## provides has
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/has.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 
-#set -x
-set -o errexit
-set -o nounset
-set -o pipefail
-set -o errtrace
-shopt -s inherit_errexit
-shopt -s shift_verbose
+## provides shellopts_with_xtrace
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/xtrace.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
 
-## Useful when xtrace ("set -x") is enabled and running in the background
-## (such as if started as GUI from start menu) to log all xtrace to a log file.
-#[[ -v TMP ]] || TMP="/TMP"
-#safe-rm -f -- "/$TMP/systemcheck-debug.txt"
-#exec 5>&1 1>> "/$TMP/systemcheck-debug.txt"
-#exec 6>&2 2>> "/$TMP/systemcheck-debug.txt"
+## Clean-env ALLOWLIST for the confined run. The confined systemcheck starts from
+## 'env -i' (empty) and receives ONLY these names, so the code-load injection class
+## (LD_*, GCONV_PATH, BASH_ENV/SHELLOPTS, PYTHON*, PERL5*, IFS, ...) is absent by
+## CONSTRUCTION -- an allowlist cannot miss an injection var the way a denylist can.
+## Same-uid re-exec: no privilege is gained, so this is hygiene, not a boundary.
+## FAIL-CLOSED: a name a check NEEDS but that is not listed is simply gone in the
+## confined run, so this list MUST cover every inherited var systemcheck reads.
+## Groups:
+##  - identity/path: locate binaries (PATH), config + ~/.msgcollector (HOME), identity.
+##  - user-manager transport: LOAD-BEARING -- gates ALL GUI output (the confined run
+##    probes 'systemctl --user is-active msgcollector-gui.service', which needs the
+##    user-bus socket). Both the flock self-lock dir (/run/flocker/<uid>, lockfile.sh)
+##    and the msgcollector spool (/run/msgcollector/<uid>) are root-owned and
+##    EUID-derived (NOT XDG-rooted), reached regardless of these vars.
+##    ALL GUI (progress bar, popups, dialogs) is rendered by a SEPARATE session daemon
+##    with its OWN env, so no DISPLAY/WAYLAND/XAUTHORITY is forwarded from here.
+##  - diagnostic: system state the checks INSPECT, set by PAM/session and never by
+##    systemcheck. Stripping one makes the inspecting check false-fail:
+##      WHONIX/KICKSECURE          -> check_environment_variables
+##      TMPDIR/TMP/TEMP/TEMPDIR    -> check_tempdir (validates all four spellings)
+##      PROFILE_SCRIPTS_WERE_SOURCED -> check_login_environment
+##      NO_EXIT_ON_IP_FORWARDING_DETECTION, CURL_TPO_PIN_CERT -> raw-read (no :-)
+##        toggles with no in-tree origin: fail-safe forward (unset -> skipped anyway).
+##  - user opt-out toggles (ROOT_CHECK, spectre_meltdown_check): forwarded so a user's
+##    skip setting survives confinement rather than being silently ignored.
+## NOT listed, on purpose: the SYSTEMCHECK_*/HELPER_SCRIPTS_PATH path+test seams (unset
+## in production; the confined run is the installed /usr tree) and the whole code-load
+## injection class (the point).
+systemcheck_env_allowlist=(
+  PATH HOME USER LOGNAME
+  XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+  TERM LANG
+  TMPDIR TMP TEMP TEMPDIR
+  WHONIX KICKSECURE PROFILE_SCRIPTS_WERE_SOURCED
+  NO_EXIT_ON_IP_FORWARDING_DETECTION CURL_TPO_PIN_CERT
+  ROOT_CHECK spectre_meltdown_check
+)
 
-source /usr/libexec/helper-scripts/lockfile.sh
+systemcheck_build_clean_env() {
+  ## Populate the global array systemcheck_clean_env_args with 'NAME=VALUE' for each
+  ## allowlisted var that is SET and NON-EMPTY, read from the CURRENT env.
+  ## Skip unset/empty: an empty XDG_RUNTIME_DIR or DBUS_SESSION_BUS_ADDRESS breaks the
+  ## 'systemctl --user' GUI probe (user-bus socket discovery).
+  ## No UTF-8 validation: these are controlled diagnostic/session values, and the
+  ## AppArmor profile (an explicit exec allowlist) does not grant iconv -- an iconv
+  ## check would be DENIED under confinement and silently drop EVERY var. A pathological
+  ## non-UTF-8 value (same-uid, self-inflicted) instead makes systemd-run abort LOUDLY,
+  ## which is preferable to silently dropping the var and letting its check mis-report.
+  systemcheck_clean_env_args=()
+  local name
+  for name in "${systemcheck_env_allowlist[@]}"; do
+    if [ -z "${!name:-}" ]; then
+      continue
+    fi
+    systemcheck_clean_env_args+=( "${name}=${!name}" )
+  done
+}
 
-if [ -o xtrace ]; then
-  ## NOTE: Not using 'bash -x' as this would disable AppArmor.
-  ## XXX: Might add a superfluous ':xtrace'.
-  env SHELLOPTS="${SHELLOPTS-}:xtrace" /usr/libexec/systemcheck/systemcheck "$@"
-else
-  /usr/libexec/systemcheck/systemcheck "$@"
+systemcheck_extract_allow_unconfined() {
+  ## --allow-unconfined is a LAUNCHER flag (it gates the unconfined fallback in
+  ## systemcheck_confine_maybe), NOT an orchestrator option. The orchestrator does
+  ## not understand it, so systemcheck_forward_args is the args with the flag removed
+  ## and is what the orchestrator is invoked with. A '--' ends option parsing (POSIX),
+  ## so an --allow-unconfined AFTER it is a literal argument and is kept.
+  ##
+  ## The authorization is read ONLY from the CLI flag -- never from the environment.
+  ## It survives the lockfile.sh self-lock re-exec (exec env FLOCKER=... flock ...
+  ## "${0}" "${@}") because main() keeps the flag in "$@" across that re-exec (it is
+  ## stripped only at the orchestrator hand-off), so the re-exec'd pass re-reads it
+  ## here from argv and re-authorizes. No inheritable env marker is used: a caller
+  ## cannot preset one to flip the fail-closed default (and could not gain anything
+  ## if they could -- the documented SYSTEMCHECK_CONFINE=0 already lets a same-uid
+  ## caller opt out of confinement outright).
+  systemcheck_allow_unconfined=0
+  systemcheck_forward_args=()
+  local past_ddash=0 arg
+  for arg in "$@"; do
+    if [ "${past_ddash}" = "0" ] && [ "${arg}" = "--allow-unconfined" ]; then
+      systemcheck_allow_unconfined=1
+      continue
+    fi
+    if [ "${past_ddash}" = "0" ] && [ "${arg}" = "--" ]; then
+      past_ddash=1
+    fi
+    systemcheck_forward_args+=( "${arg}" )
+  done
+}
+
+systemcheck_refuse_unconfined() {
+  ## No sandbox is possible (no systemd-run, or no reachable per-user systemd
+  ## manager). Fail CLOSED: explain the common causes, state the BOUNDED risk, show
+  ## the override, and exit non-zero -- never run silently unconfined by default.
+  local reason
+  if has systemd-run; then
+    reason="no reachable per-user systemd manager (systemctl --user)"
+  else
+    reason="systemd-run is not available"
+  fi
+  printf '%s\n' \
+    "systemcheck: ERROR: cannot establish the W^X/seccomp sandbox: ${reason}." \
+    "" \
+    "This happens when systemcheck runs with no per-user systemd session, e.g.:" \
+    "  - as root, or in a system (non-session) context;" \
+    "  - over ssh with no login session and no lingering (loginctl enable-linger USER);" \
+    "  - in a minimal container or an early-boot / sessionless environment." \
+    "" \
+    "Risk: the checks would run at your normal privileges with NO memory W^X and no" \
+    "syscall filter. That sandbox is defense-in-depth; systemcheck processes no" \
+    "untrusted input, so this is a hardening regression, not a direct exploit path." \
+    "" \
+    "To run anyway, without the sandbox:" \
+    "  systemcheck --allow-unconfined        (or set SYSTEMCHECK_CONFINE=0)" >&2
+  exit 1
+}
+
+systemcheck_confine_maybe() {
+  ## Run systemcheck's checks under a W^X seccomp sandbox with a CLEAN allowlisted
+  ## environment. Two confinement entries, ONE env model (systemcheck_build_clean_env)
+  ## and ONE hardening source (the drop-in systemcheck-.service.d/hardening.conf,
+  ## merged by systemd into both entries via the dash-prefix match):
+  ##  - autostart: systemcheck-autostart.service already applies the sandbox to THIS
+  ##    process, so swap to the clean env in place (SYSTEMCHECK_AUTOSTART_CONFINE=1).
+  ##  - interactive: re-exec into a transient 'systemd --user' scope named
+  ##    systemcheck-run-<pid> so the SAME single-source drop-in merges into it.
+  ##    Fail CLOSED: when confinement is impossible (no systemd-run, or no reachable
+  ##    user manager) the run is REFUSED with an explanation + the override, not run
+  ##    silently unconfined. --allow-unconfined (or SYSTEMCHECK_CONFINE=0) overrides.
+  ## The hardening set (incl. the load-bearing NoExecPaths) and its no_new_privs /
+  ## setuid consequences are documented in systemcheck-.service.d/hardening.conf; short
+  ## version: no_new_privs stays OFF (the AppArmor man/pw-play transitions need it), so
+  ## the setuid sudo/pkexec checks route via privleap, not this confined process.
+  ## Skip when:
+  ##  - SYSTEMCHECK_HARDENED=1 : this IS the clean confined run already; loop guard.
+  ##  - SYSTEMCHECK_CONFINE=0  : explicit opt-out.
+  if [ "${SYSTEMCHECK_HARDENED:-}" = "1" ]; then
+    return 0
+  fi
+  if [ "${SYSTEMCHECK_CONFINE:-1}" = "0" ]; then
+    return 0
+  fi
+
+  systemcheck_build_clean_env
+
+  ## style-ok: R-103  -- deliberate re-exec into the confined scope (the point).
+  if [ "${SYSTEMCHECK_AUTOSTART_CONFINE:-}" = "1" ]; then
+    exec env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
+      /usr/bin/systemcheck "$@"
+  fi
+
+  ## Confinement needs systemd-run AND a reachable per-user systemd manager (root
+  ## and sessionless environments have no manager). When either is missing the W^X
+  ## sandbox cannot be set up: refuse (fail closed) unless --allow-unconfined was
+  ## given -- then run unconfined with a loud one-line warning. SYSTEMCHECK_CONFINE=0
+  ## and the already-hardened re-exec have already returned above.
+  if ! has systemd-run || ! systemctl --user show-environment >/dev/null 2>&1; then
+    if [ "${systemcheck_allow_unconfined:-0}" = "1" ]; then
+      ## Authorization rides the --allow-unconfined flag in the forwarded args across
+      ## the lockfile.sh re-exec (main() strips it only at the orchestrator), so the
+      ## re-exec'd pass re-authorizes from argv -- no env marker, nothing a caller can
+      ## preset to flip the fail-closed default.
+      ##
+      ## Warn ONCE, on the first pass. lockfile.sh re-execs with FLOCKER="${0}", so
+      ## FLOCKER != "${0}" marks the pass BEFORE that re-exec; the re-exec'd pass
+      ## (FLOCKER == "${0}") stays silent. This is the warning's gate only, never the
+      ## authorization's: a caller forging FLOCKER == "${0}" merely drops the warning
+      ## (the run is still flag-authorized), it cannot create an unconfined run.
+      if [ "${FLOCKER:-}" != "${0}" ]; then
+        printf '%s\n' \
+          "systemcheck: WARNING: running UNCONFINED (--allow-unconfined): the W^X +" \
+          "seccomp + FS sandbox is NOT active for this run." >&2
+      fi
+      return 0
+    fi
+    systemcheck_refuse_unconfined
+  fi
+
+  ## PTY only when ALL THREE std fds are terminals; otherwise --pipe, so a
+  ## redirected stdin/stdout/stderr is honored (a --pty reconnects all three to
+  ## the controlling terminal, dropping the redirection).
+  local io_mode
+  if [ -t 0 ] && [ -t 1 ] && [ -t 2 ]; then
+    io_mode="--pty"
+  else
+    io_mode="--pipe"
+  fi
+
+  ## style-ok: R-103  -- deliberate re-exec into the confined scope (the point).
+  ## The W^X + FS hardening is NOT repeated here: the transient unit is named
+  ## systemcheck-run-<pid> so systemd merges the single-source drop-in
+  ## systemcheck-.service.d/hardening.conf into it by the dash-prefix match (the same
+  ## drop-in systemcheck-autostart.service uses) -- expressed ONCE, cannot drift.
+  ## <pid> ($$) is unique among live processes, so concurrent interactive runs never
+  ## collide on the unit name.
+  ## --expand-environment=no: the manager must NOT expand $VAR in the forwarded
+  ## command arguments (they are the user's literal CLI args). 'env -i' starts the
+  ## confined process from an empty env and sets ONLY the allowlist, so the transient
+  ## unit's manager-inherited block never reaches systemcheck.
+  ##
+  ## --collect reaps the unit after it completes (even on failure), but ONLY when
+  ## the waiting systemd-run client survives to trigger it. If that client is
+  ## killed mid-run, a 'failed' systemcheck-run-<pid> lingers; a later run that
+  ## reuses this PID would then hit 'unit already exists' and run NO checks. Clear
+  ## any such stale same-named unit first (no-op when absent). The name stays
+  ## systemcheck-run-<pid> so the systemcheck-.service.d hardening drop-in merges.
+  systemctl --user reset-failed "systemcheck-run-$$.service" 2>/dev/null || true
+  exec systemd-run \
+    --user \
+    "${io_mode}" \
+    --wait \
+    --collect \
+    --quiet \
+    --expand-environment=no \
+    --unit="systemcheck-run-$$.service" \
+    -- env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
+    /usr/bin/systemcheck "$@"
+}
+
+main() {
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+  set -o errtrace
+  shopt -s inherit_errexit
+  shopt -s shift_verbose
+  export LC_ALL=C
+
+  ## Parse the launcher-only --allow-unconfined flag. "$@" is NOT stripped here: the
+  ## flag must ride the lockfile.sh self-lock re-exec below so the re-exec'd pass
+  ## re-authorizes the unconfined run from argv (see systemcheck_extract_allow_unconfined).
+  ## It is dropped only at the orchestrator hand-off, via systemcheck_forward_args --
+  ## the orchestrator is the one consumer that does not accept it (the confined
+  ## re-exec forwards it harmlessly and strips it at its own orchestrator hand-off).
+  systemcheck_extract_allow_unconfined "$@"
+
+  ## Confine this run (W^X) unless already confined / opted out. Re-execs (does not
+  ## return) when it confines; EXITS non-zero when confinement is impossible and
+  ## --allow-unconfined was not given; returns to run unconfined only when allowed.
+  systemcheck_confine_maybe "$@"
+
+  #set -x
+
+  ## Useful when xtrace ("set -x") is enabled and running in the background
+  ## (such as if started as GUI from start menu) to log all xtrace to a log file.
+  #[[ -v TMP ]] || TMP="/TMP"
+  #safe-rm -f -- "/$TMP/systemcheck-debug.txt"
+  #exec 5>&1 1>> "/$TMP/systemcheck-debug.txt"
+  #exec 6>&2 2>> "/$TMP/systemcheck-debug.txt"
+
+  ## Self-lock. Sourcing lockfile.sh re-execs this script under flock, so it must
+  ## stay behind the was_executed guard -- a test sourcing the launcher must not
+  ## acquire a lock or re-exec.
+  # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/lockfile.sh
+  source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/lockfile.sh
+
+  if [ -o xtrace ]; then
+    ## NOTE: Not using 'bash -x' as this would disable AppArmor.
+    ## shellopts_with_xtrace dedupes ':xtrace' so the child enables it exactly once.
+    env SHELLOPTS="$(shellopts_with_xtrace)" \
+      /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
+  else
+    /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
+  fi
+}
+
+## Only auto-run when executed, not when sourced (unit tests source it).
+if was_executed "${BASH_SOURCE[0]}"; then
+  main "$@"
 fi

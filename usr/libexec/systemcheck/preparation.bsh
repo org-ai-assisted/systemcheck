@@ -28,10 +28,78 @@ systemcheck_autostart_functions+=" cleanup "
 ## success/result lines so users get one unmistakable, consistent indicator.
 status_ok='<font color="green">OK.</font>'
 
+## --- Trusted ownership facts (FS-confinement root-unmap workaround) ---
+## systemcheck's checks run inside a mount user namespace (hardening.conf) that
+## UNMAPS root: a direct 'stat' there shows every root-owned path as the overflow
+## uid (nobody), so an in-process ownership check (check_tempdir, check_su_access,
+## check_warrant_canary) false-fails on a healthy system. The UNCONFINED privleapd
+## (leaprun trusted-path-facts) stats the fixed security-critical path set OUTSIDE
+## that namespace and returns the real on-disk owner. Mode (%a) is NOT distorted,
+## but rides the same source so every ownership check reads one consistent place.
+declare -gA systemcheck_trusted_facts=()
+systemcheck_trusted_facts_loaded="0"
+
+systemcheck_load_trusted_facts() {
+   ## Lazily populate systemcheck_trusted_facts (path -> "%U\t%u\t%G\t%g\t%a"). A
+   ## failed leaprun leaves the cache empty; the accessor then signals unavailable
+   ## rather than fall through to a direct stat (which would reintroduce the
+   ## root-unmap false result under confinement).
+   [ "${systemcheck_trusted_facts_loaded}" = "1" ] && return 0
+   systemcheck_trusted_facts_loaded="1"
+   local out path rest
+   out="$(leaprun trusted-path-facts 2>/dev/null)" || return 0
+   while IFS=$'\t' read -r path rest; do
+      [ -n "${path}" ] || continue
+      systemcheck_trusted_facts["${path}"]="${rest}"
+   done <<< "${out}"
+}
+
+systemcheck_stat_trusted() {
+   ## Set st_owner/st_uid/st_group/st_gid/st_mode for $1. Under confinement
+   ## (SYSTEMCHECK_HARDENED=1) read the UNCONFINED privleapd facts; otherwise a
+   ## direct stat is correct (no namespace). Return 1 if the path is missing or
+   ## the trusted facts are unavailable, so the caller reports indeterminate --
+   ## never a false pass/fail.
+   local path="${1}" fact out
+   st_owner="" ; st_uid="" ; st_group="" ; st_gid="" ; st_mode=""
+   if [ "${SYSTEMCHECK_HARDENED:-}" = "1" ]; then
+      systemcheck_load_trusted_facts
+      fact="${systemcheck_trusted_facts[${path}]:-}"
+      [ -n "${fact}" ] || return 1
+      [ "${fact}" = "MISSING" ] && return 1
+      IFS=$'\t' read -r st_owner st_uid st_group st_gid st_mode <<< "${fact}"
+      return 0
+   fi
+   out="$(stat --format='%U'$'\t''%u'$'\t''%G'$'\t''%g'$'\t''%a' -- "${path}" 2>/dev/null)" || return 1
+   IFS=$'\t' read -r st_owner st_uid st_group st_gid st_mode <<< "${out}"
+   return 0
+}
+
 run_if_verbose() {
    if [ "${verbose}" -ge "1" ]; then
       "$@"
    fi
+}
+
+## Drop --ignore-failed-unit units (systemcheck_ignore_failed_units_cli) from a
+## failed-units listing; echo the filtered text, '' when only whitespace remains
+## so callers can test emptiness. Mostly useful for CI. Each caller reads its own
+## unit list first. Shared by check_services and check_system_ready.
+systemcheck_drop_ignored_failed_units() {
+   local text ignore_unit
+   text="$1"
+   if [ -z "${systemcheck_ignore_failed_units_cli:-}" ]; then
+      printf '%s' "${text}"
+      return 0
+   fi
+   # shellcheck disable=SC2086
+   for ignore_unit in ${systemcheck_ignore_failed_units_cli}; do
+      text="$(printf '%s\n' "${text}" | grep --invert-match --fixed-strings -- "${ignore_unit}" || true)"
+   done
+   if [[ "${text}" =~ ^[[:space:]]*$ ]]; then
+      text=""
+   fi
+   printf '%s' "${text}"
 }
 
 ## Returns true if the only reason the system is degraded by
@@ -154,11 +222,25 @@ Alternatively, if want to run from \
 command line, but still use the graphical user interface for input, \
 you could add to command line: --gui</p>"
    else
+      ## stdin is not a terminal. Always emit CLI output; additionally emit GUI
+      ## output ONLY when a consumer -- the msgcollector GUI daemon -- is present
+      ## to render AND reap it. Probe the consumer (msgdispatcher_pid_check ->
+      ## 'systemctl --user is-active msgcollector-gui.service'), NOT DISPLAY: the
+      ## confined run does not receive DISPLAY, and the daemon is the authority on
+      ## consumption. msgcollector-gui.service is Type=notify, so 'is-active' is
+      ## true only after the daemon confirmed a GUI -- enabling GUI output here can
+      ## therefore never orphan spool files on a headless box.
       CLI="true"
-      GUI="true"
       input_auto="true"
-      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
-stdin not connected to terminal, probably run in graphical environment, ${status_ok}</p>"
+      if msgdispatcher_pid_check "gui" ; then
+         GUI="true"
+         input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+stdin not connected to terminal; msgcollector gui daemon active. Using cli and gui output. ${status_ok}</p>"
+      else
+         GUI="false"
+         input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+stdin not connected to terminal; no msgcollector gui daemon. Using cli output only. ${status_ok}</p>"
+      fi
    fi
    if [ "${CLI}" = "false" ]; then
       ## Set output_cli to bash built-in 'true' so it will be ignored.
@@ -175,6 +257,61 @@ input_notification() {
    MSG="${input_msg}"
    if [ "${verbose}" -ge "2" ]; then
       emit_message info "${MSG}"
+   fi
+}
+
+msgdispatcher_spool_fail_closed() {
+   ## Fail closed when a msgcollector daemon is live but its spool IPC directory
+   ## is not usable, instead of letting a later spool write fail cryptically or
+   ## strand messages the daemon never reads.
+   ##
+   ## Only a LIVE daemon makes the spool load-bearing: with none, CLI output
+   ## takes msgcollector's --onlyecho path and never touches the spool, so an
+   ## absent spool is harmless there and must NOT error (headless/CLI/chroot).
+   ## 'msgdispatcher_init' has already run 'folder_init' (sets
+   ## ${msgcollector_run_dir}) and latched the liveness flags.
+   ##
+   ## Forward-only: tests the CURRENT resolved ${msgcollector_run_dir}, never a
+   ## hardcoded prior location. It does NOT detect a daemon that predates the
+   ## pivot yet still has an accessible new spool (its watch path is not
+   ## observable from here) -- that one-time, re-login-cleared degradation is
+   ## accepted and documented in msgcollector's postinst.
+   ##
+   ## The spool is the broken component, so the message goes to stderr, not
+   ## through msgcollector.
+   ##
+   ## systemcheck runs under nounset (systemcheck_main). These three globals are
+   ## msgcollector-owned, set only when 'msgdispatcher_init' runs -- which is
+   ## reached via systemcheck_run_function and so honors --skip. Read them with
+   ## defaults so a '--skip msgdispatcher_init' run does not abort here with a
+   ## raw 'unbound variable'; with no liveness known, assume no daemon and
+   ## proceed (matches msgcollector's daemonless --onlyecho path).
+   local spool_dir="${msgcollector_run_dir:-}"
+   if [ "${msgdispatcher_running_x:-false}" != "true" ] \
+      && [ "${msgdispatcher_running_cli:-false}" != "true" ]; then
+      return 0
+   fi
+   if [ ! -d "${spool_dir}" ]; then
+      ## New spool absent while a daemon runs: the daemon is bound to the
+      ## pre-upgrade spool location. The new spool is a root-owned per-login
+      ## mount provisioned by the system user-runtime-dir@.service drop-in, NOT
+      ## by the user daemon -- so a 'systemctl --user restart' cannot create it
+      ## (it would only crash-loop the daemon against the missing directory).
+      ## Re-login (re-runs the provisioning drop-in) or reboot is the remedy.
+      printf '%s\n' \
+         "${0}: ERROR: a msgcollector daemon is running but its spool directory is absent:" \
+         "  ${spool_dir}" \
+         "The running daemon is bound to the pre-upgrade spool location, and the" \
+         "new spool is provisioned only at login, not by the daemon. Log out and" \
+         "log back in, or reboot, then re-run systemcheck." >&2
+      exit 1
+   fi
+   if [ ! -w "${spool_dir}" ] || [ ! -x "${spool_dir}" ]; then
+      printf '%s\n' \
+         "${0}: ERROR: the msgcollector spool directory is not accessible:" \
+         "  ${spool_dir}" \
+         "systemcheck cannot deliver messages through it." >&2
+      exit 1
    fi
 }
 
@@ -199,12 +336,13 @@ show_systemcheck_header() {
 }
 
 virtualizer_detection() {
-   [ -n "${systemcheck_virt_detection_tool}" ] || systemcheck_virt_detection_tool="systemd-detect-virt"
+   [ -v systemcheck_virt_detection_tool ] || systemcheck_virt_detection_tool="systemd-detect-virt"
 
    ## Global variable systemcheck_virtualizer_detected.
    ## (Used by check_pvclock.)
 
    systemcheck_platform_or_virtualizer_known=false
+   systemcheck_virtualizer_tool_unavailable="false"
 
    if ! has "${systemcheck_virt_detection_tool}" ; then
       systemcheck_virtualizer_tool_unavailable="true"
@@ -239,8 +377,6 @@ virtualizer_detection() {
 }
 
 sysmaint_state_detection() {
-  local kernel_cmdline
-
   user_sysmaint_split_installed='false'
   booted_in_sysmaint_session='false'
   booted_with_remove_sysmaint_qubes='false'
@@ -249,18 +385,11 @@ sysmaint_state_detection() {
     user_sysmaint_split_installed='true'
   fi
 
-  kernel_cmdline=''
-  if [ -f /proc/cmdline ]; then
-    kernel_cmdline="$(cat -- /proc/cmdline)" || true
-  elif [ -f /proc/1/cmdline ]; then
-    kernel_cmdline="$(cat -- /proc/1/cmdline)" || true
-  fi
-
-  if [[ "${kernel_cmdline}" =~ 'boot-role=sysmaint' ]]; then
+  if [ "$(get-kernel-param 'boot-role')" = 'sysmaint' ]; then
     booted_in_sysmaint_session='true'
   fi
 
-  if [[ "${kernel_cmdline}" =~ 'remove-sysmaint-qubes' ]]; then
+  if [ "$(get-kernel-param 'remove-sysmaint-qubes')" = 'GKP_PRESENT' ]; then
     booted_with_remove_sysmaint_qubes='true'
   fi
 }
@@ -272,25 +401,10 @@ systemcheck_session_detection() {
   fi
 }
 
-running_as_sysmaint() {
-  ## True when the session's account is the privileged 'sysmaint' account.
-  ## This alone does NOT imply the System Maintenance Panel is present: the
-  ## panel lives in the sysmaint SESSION, set up only on a 'boot-role=sysmaint'
-  ## boot (see in_working_sysmaint_session). The boot-role mismatch check
-  ## compares this account state against the requested role.
-  [ "${who_ami}" = 'sysmaint' ]
-}
-
-in_working_sysmaint_session() {
-  ## True only in a real SYSMAINT Session: 'boot-role=sysmaint' requested at
-  ## boot AND landed on the 'sysmaint' account. Only then is the System
-  ## Maintenance Panel present, so this -- not the account alone -- gates the
-  ## "click Open Terminal in the System Maintenance Panel" guidance. A sysmaint
-  ## account reached WITHOUT that boot role (console su, manual default-user)
-  ## has sudo but no panel, and must not get panel guidance.
-  [ "${booted_in_sysmaint_session}" = 'true' ] && running_as_sysmaint
-}
-
+## Note to AI agents: No checking for "${who_ami}" = 'sysmaint' in sysmaint
+## sessions, by design. 'sysmaint' is the only account supported for GUI login
+## when booted in sysmaint mode, other GUI logins are insecure in that session
+## and shall not be taken into account.
 if_you_know_what_you_are_doing_funct() {
    ## $1 - ${FUNCNAME[0]}
    printf '%s\n' "\
@@ -336,7 +450,7 @@ remediation_instructions() {
    ## Will also make the message make sense on GUI-less servers.
    local fix_command
    fix_command="$1"
-   if in_working_sysmaint_session; then
+   if [ "${booted_in_sysmaint_session}" = "true" ]; then
       printf '%s' "To fix, click \"Open Terminal\" in the System Maintenance Panel, then run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
    elif [ "${user_sysmaint_split_installed}" = "true" ]; then
       printf '%s' "To fix, reboot into <code>PERSISTENT Mode | SYSMAINT Session | system maintenance tasks</code>, click \"Open Terminal\" in the System Maintenance Panel, and run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
@@ -354,7 +468,7 @@ emit_status_line() {
    ## The label is a clickable link in the GUI and "text (url)" on the CLI
    ## (msgcollector translates <a href>); the STATUS word is colored (<font
    ## color> -> terminal color); and any newline in the trailing body becomes
-   ## a <br/> on the CLI.
+   ## a <br> on the CLI.
    ##
    ## $1 - severity: info | warning | error
    ## $2 - label text (also the link text)
@@ -371,7 +485,7 @@ emit_status_line() {
    color="$4"
    status="$5"
    trailing="${6:-}"
-   trailing="${trailing//$'\n'/<br/>}"
+   trailing="${trailing//$'\n'/<br>}"
    if [ -z "${url}" ]; then
       label="${text}"
    else
@@ -455,7 +569,7 @@ get_local_derivative_version() {
    derivative_build_version="Could not read derivative Build Version File. (Code: 3) Please report this bug!"
    derivative_build_version_detection_success="false"
 
-   local build_version_file
+   local build_version_file=""
    if [ -f "/usr/share/whonix/build_version" ]; then
       ## Legacy.
       build_version_file="/usr/share/whonix/build_version"
@@ -489,7 +603,7 @@ get_local_derivative_version() {
 
 preparation() {
    ## For package 'msgcollector' function 'msgdispatcher_init'.
-   [ -n "${who_ami}" ] || who_ami="$(whoami)"
+   [ -v who_ami ] || who_ami="$(whoami)"
 
    ## required by virtualizer_detection
    if has qubesdb-read ; then
@@ -498,9 +612,19 @@ preparation() {
       qubes_detected="false"
    fi
 
+   ## Only the qubes_detected branch sets this (from qubesdb); default it so a
+   ## non-Qubes host does not abort under nounset in a check that reads it
+   ## unconditionally (e.g. check_warrant_canary).
+   [ -v qubes_vm_persistence ] || qubes_vm_persistence=""
+
    ## 'input_detection' must run first because 'msgdispatcher_init' depends on it.
    systemcheck_run_function input_detection
    systemcheck_run_function msgdispatcher_init
+   ## Fail closed if a msgcollector daemon is live but its spool IPC target is
+   ## unusable (stale pre-pivot daemon / inaccessible spool). Called directly,
+   ## NOT via systemcheck_run_function: a broken message channel is fatal and
+   ## must not be skippable.
+   msgdispatcher_spool_fail_closed
    systemcheck_run_function virtualizer_detection
    systemcheck_run_function sysmaint_state_detection
    systemcheck_run_function systemcheck_session_detection
@@ -649,7 +773,7 @@ preparation() {
       TITLE_CLI="${VM} | $(LC_ALL=C date --utc)"
    fi
 
-   [ -n "${silent}" ] || silent="0"
+   [ -v silent ] || silent="0"
 
    TITLE_X="${IDENTIFIER} | ${VM}${qubes_title_extra}"
 

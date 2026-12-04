@@ -34,13 +34,10 @@ include <tunables/global>
   /etc/whonix.d/** r,
   /run/sdwdate/success r,
   /run/desktop-config-dist/livecheck-lsblk r,
-  ## systemd-detect-virt container-detection input (the VM-detection /sys reads
-  ## are below); without it detect-virt is denied this probe and falls back.
   /run/systemd/container r,
-  /sys/devices/*/net/*/carrier r,
-  /sys/devices/*/block/*/removable r,
-  /sys/devices/virtual/block/dm-0/dm/name r,
-  /sys/devices/virtual/block/dm-1/dm/name r,
+  /sys/devices/**/carrier r,
+  /sys/devices/**/removable r,
+  /sys/devices/virtual/block/dm-*/dm/name r,
   /sys/devices/virtual/dmi/id/** r,
   /sys/firmware/devicetree/base/hypervisor/compatible r,
   /sys/hypervisor/properties/features r,
@@ -55,7 +52,13 @@ include <tunables/global>
   /usr/local/etc/systemcheck.d/** r,
   /usr/local/etc/whonix.d/ r,
   /usr/local/etc/whonix.d/** r,
-  /usr/share/keyrings/derivative.pub r,
+  /usr/share/keyrings/derivative.asc r,
+  ## sqv (run rix under this profile) reads its crypto policy here by default; the /etc
+  ## entry is normally a symlink into /usr/share, so allow both (read-only). A missing
+  ## file is handled gracefully by sqv; without these a PRESENT-but-denied policy file
+  ## makes sqv abort (EACCES) and silently breaks the whole canary verification.
+  /etc/crypto-policies/** r,
+  /usr/share/crypto-policies/** r,
   /var/lib/canary/ rw,
   /var/lib/canary/** rw,
   /{,usr/}bin/wc rix,
@@ -70,7 +73,7 @@ include <tunables/global>
   /{,usr/}bin/rm rix,
   /{,usr/}bin/safe-rm rix,
   /{,usr/}bin/sanitize-string rix,
-  /{,usr/}bin/signify-openbsd rix,
+  /{,usr/}bin/sqv rix,
   /{,usr/}bin/sleep rix,
   /{,usr/}bin/systemd-detect-virt rix,
   /{,usr/}bin/systemd-notify rix,

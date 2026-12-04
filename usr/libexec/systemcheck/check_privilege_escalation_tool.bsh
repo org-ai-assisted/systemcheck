@@ -13,12 +13,6 @@
 # shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/use_leaprun.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/use_leaprun.sh
 
-# shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/use_sudo.sh
-source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/use_sudo.sh
-
-# shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/use_pkexec.sh
-source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/use_pkexec.sh
-
 check_privleap_group_membership() {
    local group_list group_item in_privleap_group who_ami_uid
 
@@ -51,92 +45,129 @@ check_privleap_group_membership() {
 
    local remediation
    remediation="$(remediation_instructions "adduser ${who_ami} privleap")"
-   MSG="<p>Account '${who_ami}' cannot use <a href=\"https://www.kicksecure.com/wiki/Privleap\">privleap</a> and is not a member of group 'privleap'. Some applications will not function properly.<br />
-<br />
-Possible fix:<br />
+   MSG="<p>Account '${who_ami}' cannot use <a href=\"https://www.kicksecure.com/wiki/Privleap\">privleap</a> and is not a member of group 'privleap'. Some applications will not function properly.<br>
+<br>
+Possible fix:<br>
 ${remediation}</p>"
    emit_message warning "${MSG}"
 }
 
-no_new_privs_active() {
-   ## /proc/self/status reports 'NoNewPrivs: 1' when PR_SET_NO_NEW_PRIVS is set.
-   ## systemcheck.service runs W^X-hardened with NoNewPrivileges, and a
-   ## 'systemd --user' unit's W^X seccomp forces no_new_privs regardless. Under
-   ## it a setuid exec cannot gain privilege (the kernel refuses).
-   local no_new_privs_value
-   no_new_privs_value="$(grep -- 'NoNewPrivs' /proc/self/status 2>/dev/null | awk '{ print $2 }')" || true
-   [ "${no_new_privs_value}" = "1" ]
-}
-
 check_privilege_escalation_tools() {
-   ## leaprun is mandatory for systemcheck.
-   ## systemcheck has been fully ported to privleap.
-   ## privleap is a dependency of systemcheck.
-   ## Therefore test leaprun in any case.
-   check_privilege_escalation_tool_do privleapd --check-config
+   ## systemcheck runs W^X-confined (seccomp), where a setuid exec cannot elevate,
+   ## so sudo/pkexec are NOT run directly. The privleap stack is run through leaprun
+   ## (a non-setuid socket client that works under the sandbox); the UNCONFINED
+   ## privleapd runs each action's tool. privleap is a hard systemcheck dependency,
+   ## so its stack is always verified.
+   ## --check-config via the UNCONFINED daemon (leaprun), NOT directly: a direct
+   ## 'privleapd --check-config' in this userns reads conf.d as nobody-owned and
+   ## false-reports "insecure permissions".
+   check_privilege_escalation_tool_do leaprun privleapd-check-config
    check_privilege_escalation_tool_do leaprun check-privleap
    check_privilege_escalation_tool_do leaprun check-privleap-environment-variables
-   check_privilege_escalation_tool_do leaprun check-sudo
 
-   ## Under no_new_privs a setuid exec cannot gain privilege, so 'sudo'/'pkexec'
-   ## abort by design, not from misconfiguration -- do not false-fail them. The
-   ## leaprun checks above use a non-setuid privleapd socket client, so they are
-   ## unaffected and always run. An interactive run has no_new_privs unset and
-   ## exercises sudo/pkexec normally.
-   if no_new_privs_active; then
-      run_if_verbose emit_status_line info "Checks '<code>sudo</code>' / '<code>pkexec</code>'" "" orange "N/A" "(no_new_privs)"
-      return 0
+   ## Gate on the tool's PRESENCE at the fixed path the privleap action runs, NOT
+   ## on caller-executability: under user-sysmaint-split sudo/pkexec are mode 4750
+   ## root:sysmaint, so account 'user' cannot exec them -- a caller-exec test is
+   ## thus 'no' in a USER session, which must NOT skip the root invariant or the
+   ## setuid-bit check. Every check below runs via the UNCONFINED privleapd (as
+   ## root / as 'user') or reads only mode bits, so none needs the caller to be
+   ## able to exec the tool. Path overridable for tests. NOTE: the setuid-bit check
+   ## is a cheap mode-bit probe -- it catches a stripped bit, but not a nosuid
+   ## mount or a non-root owner (neither visible to a mode-bit read, and ownership
+   ## is unreadable inside the sandbox userns). The authentic full-path test as the
+   ## privileged non-root account 'sysmaint' is the check-*-sysmaint pair below; its
+   ## privleap actions are shipped by user-sysmaint-split (so they exist only where
+   ## 'sysmaint' does), authorized by systemcheck's own sudoers / allow_any polkit.
+   local sudo_path pkexec_path
+   sudo_path="${SYSTEMCHECK_SUDO_PATH:-/usr/bin/sudo}"
+   pkexec_path="${SYSTEMCHECK_PKEXEC_PATH:-/usr/bin/pkexec}"
+
+   if check_privilege_escalation_tool_present sudo "${sudo_path}"; then
+      check_privilege_escalation_setuid_bit sudo "${sudo_path}"
+      ## root MUST always escalate, in every session -- a failure is a real bug.
+      check_privilege_escalation_tool_do leaprun check-sudo-root
+      ## account 'user': unprivileged by design under user-sysmaint-split (both
+      ## sessions), so a failure is EXPECTED there; in unrestricted admin mode
+      ## (user-sysmaint-split not installed) it is an error -- there 'user' IS the
+      ## admin account, so this is its authentic test.
+      check_privilege_escalation_tool_user leaprun check-sudo-user
+      if [ "${user_sysmaint_split_installed}" = "true" ]; then
+         ## Authentic non-root setuid test: run the tool AS the privileged non-root
+         ## account 'sysmaint' (its primary group IS 'sysmaint', so it can exec the
+         ## 4750 root:sysmaint tool) via the UNCONFINED privleapd, exercising the
+         ## FULL setuid path -- bit, root owner, suid-honoring mount -- that the root
+         ## probe (already euid 0) and the mode-bit check cannot see. The actions are
+         ## defined by user-sysmaint-split, so they exist only where 'sysmaint' does
+         ## (no nonexistent-TargetUser warning elsewhere); gated on the same
+         ## condition. privleapd runs each action with the target's PRIMARY group
+         ## only (not 'sysmaint's supplementary 'sudo' group), so check-sudo-sysmaint
+         ## is authorized by systemcheck's own sudoers rule keyed on the 'sysmaint'
+         ## USER (etc/sudoers.d/systemcheck), not by %sudo.
+         check_privilege_escalation_tool_do leaprun check-sudo-sysmaint
+      fi
    fi
 
-   if [ "${use_sudo}" = "yes" ]; then
-      check_privilege_escalation_tool_do sudo --non-interactive -- /usr/bin/test -x /usr/bin/test
-   fi
-
-   if [ "${use_pkexec}" = "yes" ]; then
-      ## sudo systemctl restart polkit.service
-      ## /usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1
-      check_privilege_escalation_tool_do pkexec /usr/libexec/systemcheck/pkexec-test
+   if check_privilege_escalation_tool_present pkexec "${pkexec_path}"; then
+      check_privilege_escalation_setuid_bit pkexec "${pkexec_path}"
+      check_privilege_escalation_tool_do leaprun check-pkexec-root
+      check_privilege_escalation_tool_user leaprun check-pkexec-user
+      if [ "${user_sysmaint_split_installed}" = "true" ]; then
+         ## Authentic non-root setuid test for pkexec (see check-sudo-sysmaint
+         ## above). pkexec's allow_any polkit action needs no auth, so no sudoers
+         ## rule is involved.
+         check_privilege_escalation_tool_do leaprun check-pkexec-sysmaint
+      fi
    fi
 }
 
-check_privilege_escalation_tool_do() {
-   local privilege_escalation_tool_first_argument privilege_escalation_tool_command exit_code privilege_escalation_tool_output
-
-   privilege_escalation_tool_first_argument="$1"
-   if [ ! "${privilege_escalation_tool_first_argument}" = "sudo" ]; then
-      privilege_escalation_tool_first_argument="$1 $2"
-   fi
-   privilege_escalation_tool_command="$*"
-
-   exit_code=0
-   privilege_escalation_tool_output="$(${privilege_escalation_tool_command} 2>&1)" || { exit_code="$?" ; true; };
-
-   if [ "${exit_code}" = "0" ] ; then
-      privilege_escalation_tool_ok=true
-   else
-      privilege_escalation_tool_ok=false
-   fi
-
-   if [ ! "${privilege_escalation_tool_output}" = "" ]; then
-      privilege_escalation_tool_ok=false
-   fi
-
-   if [ "${privilege_escalation_tool_ok}" = "true" ]; then
-      local MSG="<p>Check '<code>${privilege_escalation_tool_first_argument}</code>' Result: ${status_ok}</p>"
-      run_if_verbose emit_message info "${MSG}"
+check_privilege_escalation_tool_present() {
+   ## Decide whether to probe a tool at its fixed path.
+   ##  - resolves (exists) -> probe it.
+   ##  - a DANGLING symlink (a link whose target is missing) -> a BROKEN escalation
+   ##    tool: error, do not silently skip. systemcheck's job is to report this.
+   ##  - genuinely absent (no file, no link) -> legitimately not installed, skip.
+   local tool_label tool_path
+   tool_label="$1"
+   tool_path="$2"
+   if [ -e "${tool_path}" ]; then
       return 0
    fi
+   if [ -L "${tool_path}" ]; then
+      local MSG="<p>Check '<code>${tool_label}</code>' Result: '<code>${tool_path}</code>' is a broken symlink; the privilege escalation tool cannot be executed.</p>"
+      emit_message error "${MSG}"
+      EXIT_CODE="1"
+   fi
+   return 1
+}
 
+check_privilege_escalation_run() {
+   ## Run a probe; set the globals the reporters read. Judgement is the raw EXIT
+   ## CODE, NOT output emptiness: sudo/pkexec can exit 0 while printing a benign
+   ## warning (e.g. 'sudo: unable to resolve host ...' under 'Defaults fqdn'), which
+   ## is STILL a successful escalation. Both callers (_do, _user) key off
+   ## privilege_escalation_tool_exit_code; the captured output is for diagnosis only.
+   privilege_escalation_tool_command="$*"
+   privilege_escalation_tool_exit_code=0
+   privilege_escalation_tool_output="$(${privilege_escalation_tool_command} 2>&1)" \
+      || { privilege_escalation_tool_exit_code="$?" ; true; }
+}
+
+check_privilege_escalation_tool_ok() {
+   local MSG="<p>Check '<code>$1</code>' Result: ${status_ok}</p>"
+   run_if_verbose emit_message info "${MSG}"
+}
+
+check_privilege_escalation_tool_emit_error() {
    ## style-ok: allow-echo
    ## 'echo $?' below is literal text inside an HTML <blockquote>, shown to the
    ## user as the command to run.
-   local MSG="<p>Check '<code>${privilege_escalation_tool_first_argument}</code>' result: System misconfiguration detected. No need to panic. This is not a severe issue. However, other tests may be affected due to this.
+   local MSG="<p>Check '<code>$1</code>' result: System misconfiguration detected. No need to panic. This is not a severe issue. However, other tests may be affected due to this.
 <br><br>
 The following command:
 <blockquote>${privilege_escalation_tool_command} ; echo \$?</blockquote>
-was expected to produce no output with an exit code of zero. The opposite of that happened, indicating an unexpected result.
+was expected to succeed with an exit code of zero (successful privilege escalation). A non-zero exit code indicates an unexpected result.
 <br><br>
-exit_code: <code>${exit_code}</code>
+exit_code: <code>${privilege_escalation_tool_exit_code}</code>
 <br><br>
 <code>privilege_escalation_tool_output</code>:
 <blockquote><code>${privilege_escalation_tool_output}</code></blockquote>
@@ -144,8 +175,87 @@ exit_code: <code>${exit_code}</code>
 
    emit_message error "${MSG}"
    EXIT_CODE="1"
+}
 
-   ## sudo hostname wrong-hostname
-   ## sudo test
-   ## sudo: unable to resolve host wrong-hostname: Temporary failure in name resolution
+check_privilege_escalation_tool_do() {
+   ## Invariant probe (root / sysmaint target): MUST escalate. Success is exit 0; a
+   ## benign warning on stderr does not change that (see check_privilege_escalation_run).
+   local tool_label
+   tool_label="$1 $2"
+   check_privilege_escalation_run "$@" || true
+   if [ "${privilege_escalation_tool_exit_code}" = "0" ]; then
+      check_privilege_escalation_tool_ok "${tool_label}"
+      return 0
+   fi
+   check_privilege_escalation_tool_emit_error "${tool_label}"
+}
+
+check_privilege_escalation_tool_user() {
+   ## Verifies account 'user' escalation matches the session model, BOTH ways:
+   ##  - under user-sysmaint-split 'user' MUST be refused (unprivileged in both the
+   ##    user and the sysmaint session); a refusal is expected, but a SUCCESS means
+   ##    'user' holds administrative access the split is meant to deny -- an error.
+   ##  - in unrestricted admin mode (user-sysmaint-split not installed) 'user' IS
+   ##    the admin account and MUST escalate; a refusal is an error.
+   ## Messages name account 'user' (the probe's fixed TargetUser), NOT who_ami: the
+   ## logged-in account may be 'sysmaint', whose own escalation this did not test.
+   local tool_label
+   tool_label="$1 $2"
+   ## Escalation SUCCESS is the raw EXIT CODE, NOT the empty-output contract:
+   ## sudo/pkexec can exit 0 (elevated) while printing a benign warning (e.g.
+   ## 'sudo: unable to resolve host ...'). The output contract would read that as a
+   ## refusal and, under the split, MASK a real privilege leak -- the exact thing
+   ## this check exists to catch. check_privilege_escalation_run always records the
+   ## exit code; its return value only folds in the output rule, which we bypass here.
+   check_privilege_escalation_run "$@" || true
+   if [ "${privilege_escalation_tool_exit_code}" = "0" ]; then
+      if [ "${user_sysmaint_split_installed}" = "true" ]; then
+         ## SCOPE: this catches a MODE-based leak (e.g. sudo/pkexec relaxed to
+         ## world-executable). It does NOT flag a GROUP-based one -- account 'user'
+         ## added to 'sysmaint'/'sudo' -- by design: if an admin puts 'user' in a
+         ## privileged group that is the admin's own choice, not a defect to report.
+         ## privleapd would not observe it anyway (it drops supplementary groups).
+         local MSG="<p>Check '<code>${tool_label}</code>' Result: account 'user' can escalate privileges, but under user-sysmaint-split it must be refused. Account 'user' holds administrative access it is not supposed to have.</p>"
+         emit_message error "${MSG}"
+         EXIT_CODE="1"
+         return 0
+      fi
+      check_privilege_escalation_tool_ok "${tool_label}"
+      return 0
+   fi
+
+   ## Non-zero exit: escalation was refused.
+   if [ "${user_sysmaint_split_installed}" = "true" ]; then
+      ## A refusal here is the expected unprivileged result. A failure from a BROKEN
+      ## or removed privleap action would look the same, but the conf is
+      ## package-managed (a missing action is corruption, out of scope) and the
+      ## privleap stack checks above already verify the daemon/config load.
+      local MSG="<p>Check '<code>${tool_label}</code>' Result: account 'user' has no privilege escalation, as expected under user-sysmaint-split. ${status_ok}</p>"
+      run_if_verbose emit_message info "${MSG}"
+      return 0
+   fi
+
+   ## SCOPE (mirror of the split branch above): in unrestricted admin mode stock
+   ## sudo/pkexec are world-executable (security-misc keeps /usr/bin/sudo 4755
+   ## root:root -- exactwhitelist), so the probe, run with account 'user's PRIMARY
+   ## group only, can exec them and this refusal reflects a REAL misconfiguration.
+   ## A non-stock admin who restricts the tool to 4750 root:<supplementary-group>
+   ## here could make this probe fail where an interactive sudo would not -- but
+   ## that is the admin's own choice, the same GROUP-based boundary noted above.
+   check_privilege_escalation_tool_emit_error "${tool_label}"
+}
+
+check_privilege_escalation_setuid_bit() {
+   local tool_label tool_path
+   tool_label="$1"
+   tool_path="$2"
+
+   if [ -u "${tool_path}" ]; then
+      check_privilege_escalation_tool_ok "${tool_label} setuid bit"
+      return 0
+   fi
+
+   local MSG="<p>Check '<code>${tool_label} setuid bit</code>' result: the setuid bit on <code>${tool_path}</code> is missing. Privilege escalation via <code>${tool_label}</code> will fail for non-root accounts. This is a system misconfiguration. No need to panic, but other tests may be affected.</p>"
+   emit_message error "${MSG}"
+   EXIT_CODE="1"
 }

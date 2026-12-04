@@ -92,10 +92,13 @@ canary_preparation() {
    ## Testing.
    #virtualizer=apitest
 
+   ## openpgp-detached format: fetch the canary MESSAGE at /canary.txt; canary-download
+   ## derives the detached signature URL /canary.txt.asc from it.
+   ## /canary (embed.sig) is also served, for embedded-signature clients.
    canary_api_link=""
    canary_api_link+="${canary_base_api_link}"
    canary_api_link+="/"
-   canary_api_link+="canary"
+   canary_api_link+="canary.txt"
    canary_api_link+="?virtualizer=${virtualizer}"
 
    ## Sanity test.
@@ -198,8 +201,8 @@ canary_count_or_not() {
 }
 
 canary_files_delete() {
-   safe-rm -f -- "/var/lib/canary/canary.txt.embed.sig"
-   safe-rm -f -- "/var/lib/canary/canary-unembed.txt"
+   safe-rm -f -- "/var/lib/canary/canary.txt"
+   safe-rm -f -- "/var/lib/canary/canary.txt.asc"
    safe-rm -f -- "/var/lib/canary/canary-unixtime.txt"
    safe-rm -f -- "/var/lib/canary/canary-download-output.txt"
 }

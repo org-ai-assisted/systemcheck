@@ -19,6 +19,15 @@ check_audio() {
       return 0
    fi
 
+   ## A CI / headless environment (e.g. a VM on a host with no sound device) has no audio
+   ## hardware, so pw-play cannot emit sound and would report a spurious failure. Audio output
+   ## is not a system-integrity property, so skip the playback entirely under --ci.
+   if [ "${ci:-false}" = "true" ]; then
+      local MSG="<p>Audio Test: Skipped (<code>--ci</code>). No audio hardware is expected in a CI or headless environment.</p>"
+      emit_message info "${MSG}"
+      return 0
+   fi
+
    local audio_file
    ## TODO: White noise is confusing, the user may think their speakers are
    ## broken because the sound doesn't sound recognizable. complete.oga (a bell

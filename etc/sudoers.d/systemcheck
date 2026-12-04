@@ -64,7 +64,9 @@ user ALL=NOPASSWD: /usr/bin/cat /sys/devices/system/clocksource/clocksource0/ava
 ## required for check_virtualizer if /sys is restricted to root
 user ALL=NOPASSWD: /usr/bin/systemd-detect-virt
 
-## required for check_sudo
-user ALL=NOPASSWD: /usr/bin/test -x /usr/bin/test
+## required for check_sudo; (root) is explicit so the systemcheck probe's
+## --user=root matches even when an admin sets 'Defaults runas_default' to a
+## non-root user (otherwise the rule's implicit runas would deny the probe).
+user ALL=(root) NOPASSWD: /usr/bin/test -x /usr/bin/test
 ## TODO: Consider removing hardcoded account 'user' from here?
-sysmaint ALL=NOPASSWD: /usr/bin/test -x /usr/bin/test
+sysmaint ALL=(root) NOPASSWD: /usr/bin/test -x /usr/bin/test

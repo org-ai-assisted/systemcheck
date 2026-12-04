@@ -21,9 +21,24 @@ parse_cmd_options() {
    ## Thanks to:
    ## http://mywiki.wooledge.org/BashFAQ/035
 
+   ## A value-option supplied as the FINAL argument would underflow 'shift 2'
+   ## (bash shifts nothing and returns 1). errexit may be OFF in this sourced
+   ## fragment -- the parser is reachable on a condition LHS, which runs the
+   ## whole body with errexit disabled -- so the failed shift would not abort;
+   ## 'while :' would re-read the same $1 forever (hang / DoS). Guard every
+   ## 'shift 2' option: fail loud on a missing value instead of looping. Pass
+   ## "$@" so arity is read from the live positionals ($# < 2 == no value).
+   require_value() {
+      [ "$#" -ge 2 ] && return 0
+      printf '%s\n' "${SCRIPTNAME}: option '$1' requires a value." >&2
+      EXIT_CODE="1"
+      cleanup "1"
+      return 1
+   }
+
    while :
    do
-       case $1 in
+       case ${1:-} in
            -h | --help | -\?)
                help_cli
                EXIT_CODE="0"
@@ -44,7 +59,7 @@ parse_cmd_options() {
                shift
                ;;
            -f | --function)
-               FUNCTION="$2"
+               FUNCTION="${2:-}"
                if [ "${FUNCTION}" = "" ]; then
                   FUNCTION="none"
                   shift
@@ -53,23 +68,39 @@ parse_cmd_options() {
                fi
                ;;
            --skip)
-               systemcheck_skip_functions_cli="${systemcheck_skip_functions_cli:-} $2 "
+               require_value "$@" || return 0
+               systemcheck_skip_functions_cli="${systemcheck_skip_functions_cli:-} ${2:-} "
                shift 2
                ;;
            --ignore-failed-unit)
-               systemcheck_ignore_failed_units_cli="${systemcheck_ignore_failed_units_cli:-} $2 "
+               require_value "$@" || return 0
+               systemcheck_ignore_failed_units_cli="${systemcheck_ignore_failed_units_cli:-} ${2:-} "
                shift 2
                ;;
            --journal-ignore-fixed)
-               systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}${2}"$'\n'
+               require_value "$@" || return 0
+               systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}${2:-}"$'\n'
                shift 2
                ;;
            --journal-ignore-match)
-               systemcheck_journal_ignore_match_cli="${systemcheck_journal_ignore_match_cli:-}${2}"$'\n'
+               require_value "$@" || return 0
+               systemcheck_journal_ignore_match_cli="${systemcheck_journal_ignore_match_cli:-}${2:-}"$'\n'
+               shift 2
+               ;;
+           --journal-max-lines)
+               require_value "$@" || return 0
+               if ! is_whole_number "${2}"; then
+                  printf '%s\n' "${SCRIPTNAME}: option '--journal-max-lines' requires a whole number, got '${2}'." >&2
+                  EXIT_CODE="1"
+                  cleanup "1"
+                  return 1
+               fi
+               systemcheck_journal_max_lines_cli="${2}"
                shift 2
                ;;
            --mode)
-               MODE="$2"
+               require_value "$@" || return 0
+               MODE="${2:-}"
                shift 2
                ;;
            -m | --minimal)

@@ -53,6 +53,12 @@ include <tunables/global>
   /usr/local/etc/whonix.d/ r,
   /usr/local/etc/whonix.d/** r,
   /usr/share/keyrings/derivative.asc r,
+  ## sqv (run rix under this profile) reads its crypto policy here by default; the /etc
+  ## entry is normally a symlink into /usr/share, so allow both (read-only). A missing
+  ## file is handled gracefully by sqv; without these a PRESENT-but-denied policy file
+  ## makes sqv abort (EACCES) and silently breaks the whole canary verification.
+  /etc/crypto-policies/** r,
+  /usr/share/crypto-policies/** r,
   /var/lib/canary/ rw,
   /var/lib/canary/** rw,
   /{,usr/}bin/wc rix,

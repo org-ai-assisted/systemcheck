@@ -65,7 +65,8 @@ check_warrant_canary() {
 See folder <code>/var/lib/canary/</code>.
 <br>
 * <code>/var/lib/canary/canary-download-output.txt</code><br>
-* <code>/var/lib/canary/canary.txt.embed.sig</code><br>
+* <code>/var/lib/canary/canary.txt</code><br>
+* <code>/var/lib/canary/canary.txt.asc</code><br>
 <br>
 Check system clock. Recommended to check warrant canary manually."
 

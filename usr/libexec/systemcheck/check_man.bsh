@@ -10,7 +10,11 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_man() {
-   if man --pager=cat systemcheck >/dev/null ; then
+   ## Detach man's std fds (</dev/null, 2>/dev/null): under the confined --pty run
+   ## (serial console) man would otherwise inherit the /dev/pts and trip the distro
+   ## man profile (no attach_disconnected) with a 'disconnected path' DENIED that
+   ## systemcheck's own check_journal then harvests. Only the exit status is used.
+   if man --pager=cat systemcheck </dev/null >/dev/null 2>/dev/null ; then
       local MSG="<p>Check manual page (man) Result: ${status_ok}</p>"
       run_if_verbose emit_message info "${MSG}"
       return 0

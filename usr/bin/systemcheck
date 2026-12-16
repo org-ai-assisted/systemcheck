@@ -161,9 +161,17 @@ systemcheck_confine_maybe() {
 
   systemcheck_build_clean_env
 
+  ## Both confinement entries force pagers OFF alongside SYSTEMCHECK_HARDENED: a --pty
+  ## re-exec (serial console = all three std fds are terminals) gives the checks a real
+  ## TTY, so systemd clients and man auto-spawn less/more -- an exec the AppArmor profile
+  ## does not grant. That self-inflicted DENIED is then harvested by check_journal as a
+  ## false WARNING. cat is profile-granted; less/more are not; systemcheck captures tool
+  ## output programmatically and never wants a pager.
+
   ## style-ok: R-103  -- deliberate re-exec into the confined scope (the point).
   if [ "${SYSTEMCHECK_AUTOSTART_CONFINE:-}" = "1" ]; then
-    exec env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
+    exec env -i "${systemcheck_clean_env_args[@]}" \
+      SYSTEMCHECK_HARDENED=1 SYSTEMD_PAGER= PAGER=cat MANPAGER=cat \
       /usr/bin/systemcheck "$@"
   fi
 
@@ -231,7 +239,8 @@ systemcheck_confine_maybe() {
     --quiet \
     --expand-environment=no \
     --unit="systemcheck-run-$$.service" \
-    -- env -i "${systemcheck_clean_env_args[@]}" SYSTEMCHECK_HARDENED=1 \
+    -- env -i "${systemcheck_clean_env_args[@]}" \
+    SYSTEMCHECK_HARDENED=1 SYSTEMD_PAGER= PAGER=cat MANPAGER=cat \
     /usr/bin/systemcheck "$@"
 }
 

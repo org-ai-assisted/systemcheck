@@ -10,11 +10,14 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_man() {
-   ## Detach man's std fds (</dev/null, 2>/dev/null): under the confined --pty run
-   ## (serial console) man would otherwise inherit the /dev/pts and trip the distro
-   ## man profile (no attach_disconnected) with a 'disconnected path' DENIED that
-   ## systemcheck's own check_journal then harvests. Only the exit status is used.
-   if man --pager=cat systemcheck </dev/null >/dev/null 2>/dev/null ; then
+   ## Detach man from the controlling terminal entirely: under the confined --pty run
+   ## (serial console) man otherwise reaches /dev/pts and trips the distro man profile
+   ## (no attach_disconnected) with a 'disconnected path' DENIED that systemcheck's own
+   ## check_journal then harvests. Redirecting the std fds (</dev/null >/dev/null
+   ## 2>/dev/null) is NOT enough -- man still has a controlling tty it can open. setsid
+   ## runs man in a new session with NO controlling terminal, so no pts access occurs in
+   ## either --pty or --pipe mode. Only the exit status is used.
+   if setsid --wait man --pager=cat systemcheck </dev/null >/dev/null 2>/dev/null ; then
       local MSG="<p>Check manual page (man) Result: ${status_ok}</p>"
       run_if_verbose emit_message info "${MSG}"
       return 0

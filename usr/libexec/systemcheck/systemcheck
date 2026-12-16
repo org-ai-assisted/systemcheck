@@ -332,6 +332,13 @@ systemcheck_main() {
    ## Cross-check detection flag (set by check_network_interfaces); default a
    ## baseline so a consumer check run alone or before it does not read it unset.
    [ -v systemcheck_external_network_found ] || systemcheck_external_network_found="unknown"
+   ## Secure Boot flag: set by check_secure_boot, read bare by check_tirdad_module.
+   ## check_secure_boot leaves it unset on every early return (BIOS: no
+   ## /sys/firmware/efi; silent>=4) and may not run before the tirdad check at all,
+   ## so the bare read aborts the WHOLE run under nounset. Baseline false
+   ## (secure-boot-off: the safe, non-alarming default, matching check_secure_boot's
+   ## own BIOS/undetected paths); a real detection overwrites it.
+   [ -v secure_boot_status_enabled ] || secure_boot_status_enabled="false"
    ## CLI flag vars set only in their parse_cmd option arm; default to the same
    ## empty value the pre-nounset unset read yielded.
    [ -v FUNCTION ] || FUNCTION=""

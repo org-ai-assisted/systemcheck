@@ -18,6 +18,16 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/xtrace.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
 
+## Pager OFF for every systemctl systemcheck runs in THIS outer, pre-confine process.
+## A serial/console login makes stdin a terminal, so systemd auto-spawns less/more for
+## the confine reachability probe ('systemctl --user show-environment') even with stdout
+## redirected -- an exec the AppArmor profile denies, which check_journal then harvests
+## as a false WARNING (the check 8 failure on the sysmaint serial boot-test legs). The
+## confined re-exec entries already set this via 'env -i'; the outer process did not, so
+## its own systemctl plumbing paged. Set once here so no outer call has to remember it.
+## Empty disables the systemd pager; cat (profile-granted) covers PAGER/MANPAGER.
+export SYSTEMD_PAGER="" PAGER="cat" MANPAGER="cat"
+
 ## Clean-env ALLOWLIST for the confined run. The confined systemcheck starts from
 ## 'env -i' (empty) and receives ONLY these names, so the code-load injection class
 ## (LD_*, GCONV_PATH, BASH_ENV/SHELLOPTS, PYTHON*, PERL5*, IFS, ...) is absent by

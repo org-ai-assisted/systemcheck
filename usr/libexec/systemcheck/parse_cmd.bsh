@@ -87,6 +87,13 @@ parse_cmd_options() {
                systemcheck_journal_ignore_match_cli="${systemcheck_journal_ignore_match_cli:-}${2:-}"$'\n'
                shift 2
                ;;
+           --boot-test)
+               ## Enable image boot-test tolerances (consumer: dm-smbios-reader-image-test).
+               ## Each tolerance is self-gated to the exact benign condition; see
+               ## systemcheck_boot_test_journal_tolerance (preparation.bsh).
+               systemcheck_boot_test="true"
+               shift
+               ;;
            --journal-max-lines)
                require_value "$@" || return 0
                if ! is_whole_number "${2}"; then

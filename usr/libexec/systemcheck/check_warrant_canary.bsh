@@ -137,7 +137,7 @@ ${canary_recommendation}</p>"
    fi
 
    local canary_signature_unixtime_sanitized
-   canary_signature_unixtime_sanitized="$(/usr/bin/sanitize-string -- "${exp_string_length}" "${canary_signed_unixtime_raw}")"
+   canary_signature_unixtime_sanitized="$(sanitize-string -- "${exp_string_length}" "${canary_signed_unixtime_raw}")"
 
    if [[ "${canary_signature_unixtime_sanitized}" != *[!0-9]* ]]; then
       true "${FUNCNAME[0]}: canary_signature_unixtime_sanitized is strictly numeric."

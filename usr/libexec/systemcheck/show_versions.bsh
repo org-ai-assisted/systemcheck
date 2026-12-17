@@ -24,7 +24,7 @@ show_versions() {
    emit_message info "${MSG}"
 
    local temp
-   temp="$(/usr/bin/sanitize-string -- 255 "${derivative_deb_package_version}")"
+   temp="$(sanitize-string -- 255 "${derivative_deb_package_version}")"
 
    local MSG="<p>${derivative_deb_package_name}: <code>${temp}</code></p>"
    emit_message info "${MSG}"

@@ -20,8 +20,8 @@ check_apparmor() {
    fi
 
    local MSG="<p>AppArmor Check Result: Failed.
-<br/>
-Debugging information:<br/>
+<br>
+Debugging information:<br>
 output: <code>${output}</code></p>"
    emit_message error "${MSG}"
    EXIT_CODE="1"

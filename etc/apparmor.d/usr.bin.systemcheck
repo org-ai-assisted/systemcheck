@@ -12,6 +12,8 @@ include <tunables/global>
   include <abstractions/dbus>
   include <abstractions/fonts>
   include <abstractions/tor-circuit-established-check>
+  ## msgcollector client spool -- single source of truth in the msgcollector package.
+  include <abstractions/msgcollector-spool>
   include if exists <abstractions/totem>
   include <abstractions/ubuntu-konsole>
   include <local/usr.bin.systemcheck>
@@ -105,6 +107,11 @@ include <tunables/global>
   /etc/perl/sitecustomize.pl r,
   /etc/privleap/** r,
   /etc/python*/sitecustomize.py r,
+  ## 'remount-secure --get-effective-level' / '--check' (run rix below) read the
+  ## drop-in level config; without this the confined query fails closed to level 3
+  ## and hides a lower configured level.
+  /etc/remount-secure.d/ r,
+  /etc/remount-secure.d/** r,
   /etc/resolv.conf r,
   /etc/safe-rm.conf r,
   /etc/sddm.conf r,
@@ -134,8 +141,11 @@ include <tunables/global>
   /lib/*-linux-gnu/** mr,
   /lib/*/security/** mr,
   /lib/security/* mr,
-  /run/*/[0-9]*/msgcollector/ rwk,
-  /run/*/[0-9]*/msgcollector/** rwk,
+  ## lockfile.sh self-lock dir: ${XDG_RUNTIME_DIR}/flocker-temp-folder under the
+  ## user-owned per-uid /run/user/<uid>. 'rw' on the dir for the mkdir/stat + the
+  ## ownership/symlink check, 'rwk' on the lock files for touch + the flock lock.
+  ## 'owner' + lockfile.sh's own TOCTOU owner/symlink checks guard the same-uid dir;
+  ## the run has no dac_override to bypass them.
   owner /run/user/*/ r,
   owner /run/user/*/flocker-temp-folder/ rw,
   owner /run/user/*/flocker-temp-folder/* rwk,
@@ -226,6 +236,8 @@ include <tunables/global>
   /usr/libexec/uwt/uwtexec rix,
   /usr/libexec/uwt/uwtwrapper rix,
   /usr/libexec/pam-tmpdir/pam-tmpdir-helper rix,
+  /usr/local/etc/remount-secure.d/ r,
+  /usr/local/etc/remount-secure.d/** r,
   /usr/local/etc/safe-rm.conf r,
   /usr/local/etc/torrc.d/ r,
   /usr/local/etc/torrc.d/* r,

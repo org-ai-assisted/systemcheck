@@ -1,0 +1,52 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## style-ok: no-tmp-hardcode - /tmp here is an AUDITED path, not a temp file.
+
+## Emit the TRUE ownership + mode of a FIXED set of security-critical paths, run
+## as root by the UNCONFINED privleapd (leaprun action 'trusted-path-facts').
+##
+## systemcheck's own checks run inside a seccomp+mount user namespace (see
+## systemcheck-.service.d/hardening.conf) that UNMAPS root: a direct 'stat' there
+## shows every root-owned path as the overflow uid (nobody:nogroup), so an
+## in-process ownership check (check_tempdir, check_su_access, check_warrant_canary)
+## false-fails on a healthy system. privleapd runs OUTSIDE that namespace, so the
+## ownership it reports is the real on-disk owner.
+##
+## The path list is HARDCODED (no client input) -- the leaprun action takes no
+## arguments, so there is no path-injection surface. Mode (%a) is NOT distorted by
+## the namespace; it is emitted here only so every ownership check reads one
+## consistent source.
+##
+## Output: one TAB-separated line per path --
+##   <path>\t<%U>\t<%u>\t<%G>\t<%g>\t<%a>
+## or, for an absent path (e.g. canary not installed):
+##   <path>\tMISSING
+
+set -o errexit
+set -o nounset
+set -o pipefail
+set -o errtrace
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
+
+## Security-critical paths whose root/system ownership systemcheck verifies.
+## /tmp/user/<uid> is deliberately NOT here: it is owned by the CALLING user,
+## whose uid IS mapped inside the namespace, so its in-process check is correct.
+paths=(
+  /tmp
+  /tmp/user
+  /usr/bin/su
+  /var/lib/canary/canary-unixtime.txt
+)
+
+for path in "${paths[@]}"; do
+  if facts="$(stat --format='%U'$'\t''%u'$'\t''%G'$'\t''%g'$'\t''%a' -- "${path}" 2>/dev/null)"; then
+    printf '%s\n' "${path}"$'\t'"${facts}"
+  else
+    printf '%s\n' "${path}"$'\t'"MISSING"
+  fi
+done

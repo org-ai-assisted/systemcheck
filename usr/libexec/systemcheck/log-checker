@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2025 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
@@ -73,6 +73,49 @@ prep_temp_dir() {
   test -w "${TMPDIR}"
 }
 
+read_journal_bounded() {
+  ## HEAD-bound + time-bound a journal read (config: systemcheck_journal_max_lines
+  ## / systemcheck_journal_read_timeout, 30_default.conf). journalctl --boot is
+  ## chronological, so 'head -n N' keeps the security-crucial boot section and
+  ## SIGPIPEs the reader so it STOPS early -- the read is O(N), not O(journal
+  ## size), which is the fix for the leak-test "hang". The timeout is a generous
+  ## backstop for a wedged reader. Emits the bounded lines on stdout. Returns
+  ## non-zero ONLY on a backstop timeout, so a caller can WARN (never a false OK);
+  ## the expected head-close SIGPIPE is NOT treated as an error.
+  local action="${1}" rc
+  ## source_config (30_default.conf) normally sets these; fall back to the same
+  ## sane defaults so a direct call WITHOUT main/source_config (a unit test, or a
+  ## host lacking the shipped conf) stays bounded and nounset-safe.
+  local max="${systemcheck_journal_max_lines:-10000}"
+  local t="${systemcheck_journal_read_timeout:-120}"
+  local -a reader=( leaprun "${action}" )
+  ## timeout can only wrap a real external command -- the privleap client is one.
+  ## Skip it when leaprun is shadowed by a shell function (a unit-test stub), where
+  ## a wall-clock backstop neither applies nor is needed; the head cap still does.
+  if [ "${t}" != '0' ] && [ "$(type -t leaprun)" = 'file' ]; then
+    reader=( timeout --kill-after=10 "${t}" "${reader[@]}" )
+  fi
+  if [ "${max}" = '0' ]; then
+    "${reader[@]}" 2>&1
+    return "${?}"
+  fi
+  ## pipefail OFF locally: head closing the pipe after N lines SIGPIPEs the reader
+  ## (141) -- expected once the journal exceeds the cap, not an error. PIPESTATUS[0]
+  ## still exposes a backstop timeout (124) / its follow-up SIGKILL (137).
+  set +o pipefail
+  "${reader[@]}" 2>&1 | head -n "${max}"
+  rc="${PIPESTATUS[0]}"
+  set -o pipefail
+  case "${rc}" in
+    124|137)
+      return "${rc}"
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+}
+
 check_service_logs() {
   local grep_ignore_fixed_items_command journal_ignore_fixed_item grep_ignore_patterns_command journal_ignore_pattern_item journal_search_pattern_list check_boot
 
@@ -83,11 +126,11 @@ check_service_logs() {
   touch -- "${TMPDIR}/journalctl_output.txt"
 
   if [ "${check_boot}" = 'this_boot' ]; then
-    leaprun read-journalctl-logs-this-boot 2>&1 | tee --append -- "${TMPDIR}/journalctl_output.txt" >/dev/null
+    read_journal_bounded read-journalctl-logs-this-boot >> "${TMPDIR}/journalctl_output.txt"
   elif [ "${check_boot}" = 'last_boot' ]; then
     ## Absent last boot logs must not be permitted to cause script failure, as
     ## this would break systemcheck under Qubes OS.
-    { leaprun read-journalctl-logs-last-boot || true; } 2>&1 | tee --append -- "${TMPDIR}/journalctl_output.txt" >/dev/null
+    { read_journal_bounded read-journalctl-logs-last-boot || true; } >> "${TMPDIR}/journalctl_output.txt"
   else
     printf '%s\n' "$0: ${FUNCNAME[0]}: ERROR: Unrecognized boot identifier '${check_boot}', expected 'this_boot' or 'last_boot'!"
     return 1
@@ -135,25 +178,26 @@ check_service_logs() {
   fi
 
   ## Neutralize HTML metacharacters in untrusted journal content BEFORE
-  ## br_add_to_file bakes in '<br />' tags. This output is later rendered in
-  ## the GUI; stcatn (applied afterwards) strips ANSI, not HTML.
-  sanitize-string -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" > "${TMPDIR}/journalctl_match_filtered.txt.tmp"
+  ## br_add inserts '<br>' tags. This output is later rendered in the GUI;
+  ## stcatn (piped first) strips ANSI, not HTML.
+  ##
+  ## --no-block sanitizes line by line. Service logs are attacker-influenceable,
+  ## and a whole-blob pass lets an unclosed '<tag' in one journal record delete
+  ## everything up to the next '>' (or EOF) -- silently HIDING later matched
+  ## error lines from this security report. Per-line bounds the deletion to the
+  ## offending record (check_critical_logs already passes --no-block).
+  sanitize-string --no-block -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" > "${TMPDIR}/journalctl_match_filtered.txt.tmp"
   mv -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" "${TMPDIR}/journalctl_match_filtered.txt"
 
-  ## Creates file: '$TMPDIR/journalctl_match_filtered.txt_br'
-  br_add_to_file "${TMPDIR}/journalctl_match_filtered.txt"
-
+  stcatn "${TMPDIR}/journalctl_match_filtered.txt" | sort --unique | br_add
   safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt"
-
-  stcatn "${TMPDIR}/journalctl_match_filtered.txt_br" | sort --unique
-  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt_br"
 
   ## These will later be used by check_critical_logs. Note that these are
   ## intentionally unsanitized for now and will be sanitized later.
   if [ "${check_boot}" = 'this_boot' ]; then
-    leaprun read-journalctl-kernel-logs-this-boot 2>&1 | tee -- "${TMPDIR}/journalctl_kernel.txt" >/dev/null
+    read_journal_bounded read-journalctl-kernel-logs-this-boot > "${TMPDIR}/journalctl_kernel.txt"
   else
-    { leaprun read-journalctl-kernel-logs-last-boot || true; } 2>&1 | tee -- "${TMPDIR}/journalctl_kernel.txt" >/dev/null
+    { read_journal_bounded read-journalctl-kernel-logs-last-boot || true; } > "${TMPDIR}/journalctl_kernel.txt"
   fi
 }
 
@@ -173,10 +217,9 @@ check_critical_logs() {
    ## unlikely to be ones an attacker can influence.
    { grep --text --ignore-case --extended-regexp -- "${hard_critical}" "${log_file}" || true; } | sort --unique | sanitize-string --no-block -- nolimit > "${matched}"
 
-   br_add_to_file "${matched}"
-   stcatn "${matched}_br"
+   stcatn "${matched}" | br_add
 
-   safe-rm --force -- "${log_file}" "${matched}" "${matched}_br"
+   safe-rm --force -- "${log_file}" "${matched}"
 }
 
 main() {
@@ -192,11 +235,11 @@ main() {
   elif [ "${check_mode}" = 'check_critical_logs' ]; then
     check_critical_logs
   elif [ "${check_mode}" = 'get_failed_load_modules_list' ]; then
-    ( leaprun read-journalctl-logs-this-boot || true ) 2>&1 \
+    ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
       | sed -n "s/.*Failed to insert module '\(.*\)':.*/\1/p" \
       | sanitize-string -- nolimit
   elif [ "${check_mode}" = 'get_kernel_module_key_rejected_count' ]; then
-    ( leaprun read-journalctl-logs-this-boot || true ) 2>&1 \
+    ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
       | grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected'
   else
     printf '%s\n' "$0: ERROR: Unrecognized mode '${check_mode}' specified!" >&2

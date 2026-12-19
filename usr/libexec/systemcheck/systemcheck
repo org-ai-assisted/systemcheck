@@ -251,9 +251,6 @@ source /usr/libexec/systemcheck/parse_cmd.bsh
 bash -n /usr/libexec/systemcheck/preparation.bsh
 # shellcheck source=./preparation.bsh
 source /usr/libexec/systemcheck/preparation.bsh
-bash -n /usr/libexec/systemcheck/leaprun_timeout.bsh
-# shellcheck source=./leaprun_timeout.bsh
-source /usr/libexec/systemcheck/leaprun_timeout.bsh
 bash -n /usr/libexec/systemcheck/process_killer_helper.bsh
 # shellcheck source=./process_killer_helper.bsh
 source /usr/libexec/systemcheck/process_killer_helper.bsh

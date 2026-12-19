@@ -33,12 +33,6 @@ check_system_ready_shared() {
    type="$1"
    shift
 
-   ## The readiness probe is EXPECTED to be quick (its action command self-bounds to ~5s), and the
-   ## retry loop below provides the real wait budget. Tighten the leaprun client bound locally so a
-   ## privleap-layer wedge (Kicksecure/privleap#14) fails fast per iteration instead of hanging the
-   ## whole run; leaprun_timeout.bsh's generous global default stays for other checks.
-   local systemcheck_leaprun_timeout="${systemcheck_system_ready_leaprun_timeout:-20}"
-
    i="0"
    max="6"
 

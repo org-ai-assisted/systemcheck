@@ -160,6 +160,9 @@ source /usr/libexec/systemcheck/check_package_manager_running.bsh
 bash -n /usr/libexec/systemcheck/check_packages.bsh
 # shellcheck source=./check_packages.bsh
 source /usr/libexec/systemcheck/check_packages.bsh
+bash -n /usr/libexec/systemcheck/check_pam_namespace.bsh
+# shellcheck source=./check_pam_namespace.bsh
+source /usr/libexec/systemcheck/check_pam_namespace.bsh
 bash -n /usr/libexec/systemcheck/check_privilege_escalation_tool.bsh
 # shellcheck source=./check_privilege_escalation_tool.bsh
 source /usr/libexec/systemcheck/check_privilege_escalation_tool.bsh
@@ -437,6 +440,8 @@ systemcheck_main() {
 
    ## uses network: no
    systemcheck_run_function check_tempdir ## check_tempdir
+
+   systemcheck_run_function check_pam_namespace ## check_pam_namespace
 
    ## uses network: no
    systemcheck_run_function check_privleap_group_membership ## check_privilege_escalation_tool

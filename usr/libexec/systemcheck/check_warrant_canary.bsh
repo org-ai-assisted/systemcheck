@@ -113,6 +113,9 @@ If this warning happens only after boot or is transient it can be safely ignored
    ## 'canary' account, so bound how much of it is buffered before the exact-length-10
    ## validation below -- a head cap keeps a huge file from ballooning memory while still
    ## failing the length check (any read != 10 chars is rejected).
+   ## No saturated-read rejection: a padded '10 digits + newlines + junk' file whose stripped
+   ## read is 10 digits gains an attacker NOTHING -- the same confined 'canary' account can
+   ## write a clean 10-digit value that passes identically, so do NOT add a cap-hit reject here.
    if ! canary_signed_unixtime_raw="$(timeout --kill-after="5" "5" head -c 4096 -- "/var/lib/canary/canary-unixtime.txt")" ; then
       local MSG="\
 <p>${warrant_canary_check_link}: timeout reading file <code>/var/lib/canary/canary-unixtime.txt</code>.
@@ -163,7 +166,10 @@ ${canary_recommendation}</p>"
    ## which aborts the run under nounset. The branch still replaces both values.
    local canary_download_unixtime="" canary_download_human_readable=""
    if [ -f /var/lib/canary/canary_last_done ]; then
-      canary_download_unixtime="$(cat -- /var/lib/canary/canary_last_done)" || true
+      ## Same bound as canary-unixtime.txt above: canary_last_done is written by the separate
+      ## confined 'canary' account, so cap the buffered read against a huge-file memory balloon
+      ## (date rejects any non-numeric result anyway).
+      canary_download_unixtime="$(timeout --kill-after="5" "5" head -c 4096 -- /var/lib/canary/canary_last_done)" || true
       canary_download_human_readable="$(date --utc --date "@${canary_download_unixtime}")" || true
    fi
 

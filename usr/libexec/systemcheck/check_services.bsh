@@ -292,12 +292,14 @@ check_journal() {
    safe-rm --force -- "${journal_err_file}"
 
    if [ "${journal_read_rc}" -ne "0" ]; then
-      ## Note that privleapd connection failure is always an error. Broken
-      ## privleapd = tools will break. Tools that run systemcheck without a
-      ## real login must create a privleapd socket manually first. This error
-      ## scenario may be hit even if privleap is working though.
+      ## A non-zero log-checker read is EITHER a privleapd connection failure (broken
+      ## privleapd = tools break; a login-less run must create the socket first) OR an
+      ## INCOMPLETE service scan that log-checker flags non-zero (a head-cap truncation
+      ## or a read timeout). Both mean the scan may have MISSED real errors, so this is
+      ## surfaced at EVERY verbosity and sets a non-zero exit -- the matched-service output
+      ## alone is shown only at verbose>=1, so an incomplete scan must NOT rely on it.
       EXIT_CODE="1"
-      MSG="<p>systemd journal check result: <b>Could not read the systemd journal</b> (read failed with exit code ${journal_read_rc}). Any messages still detected are shown below.</p>"
+      MSG="<p>systemd journal check result: <b>The systemd journal could not be read completely</b> (read exited with code ${journal_read_rc}); the scan may be incomplete and some messages may not have been checked. Any messages still detected are shown below. If this was a head-cap truncation, raise systemcheck_journal_max_lines.</p>"
       emit_message warning "${MSG}"
    fi
 

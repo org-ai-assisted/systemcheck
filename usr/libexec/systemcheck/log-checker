@@ -198,7 +198,7 @@ read_journal_bounded() {
 
 check_service_logs() {
   local grep_ignore_fixed_items_command journal_ignore_fixed_item grep_ignore_patterns_command journal_ignore_pattern_item journal_search_pattern_list check_boot
-  local service_truncated=0 service_rc=0 kernel_rc=0
+  local service_truncated=0 service_rc=0 kernel_rc=0 service_scan_incomplete=0 read_incomplete=0
 
   check_boot="${1:-}"
 
@@ -211,17 +211,29 @@ check_service_logs() {
   touch -- "${TMPDIR}/journalctl_output.txt"
 
   if [ "${check_boot}" = 'this_boot' ]; then
-    read_journal_bounded read-journalctl-logs-this-boot >> "${TMPDIR}/journalctl_output.txt"
+    ## this_boot: the current journal must be readable. ANY non-zero read (a backstop
+    ## timeout 124/137, or a privleap/reader failure) means the scan is INCOMPLETE -- there
+    ## is no absent-logs tolerance for the running system. journal_read_truncated must be
+    ## read HERE, before the later kernel read resets it on entry (that reset silently
+    ## discarded the service read's own cap cut-off).
+    read_journal_bounded read-journalctl-logs-this-boot >> "${TMPDIR}/journalctl_output.txt" || service_rc="${?}"
     service_truncated="${journal_read_truncated}"
+    if [ "${service_rc}" != '0' ]; then
+      read_incomplete=1
+    fi
   elif [ "${check_boot}" = 'last_boot' ]; then
     ## Absent last boot logs must not be permitted to cause script failure, as
     ## this would break systemcheck under Qubes OS -- so a non-zero read is tolerated.
     ## But CAPTURE the code: a backstop TIMEOUT (124/137) is a wedged read, NOT absent
-    ## logs, and is surfaced below. journal_read_truncated must be read HERE, before the
-    ## later kernel read resets it on entry (that reset silently discarded the service
-    ## read's own cap cut-off).
+    ## logs, so it alone is surfaced as incomplete. journal_read_truncated must be read
+    ## HERE, before the later kernel read resets it on entry.
     read_journal_bounded read-journalctl-logs-last-boot >> "${TMPDIR}/journalctl_output.txt" || service_rc="${?}"
     service_truncated="${journal_read_truncated}"
+    case "${service_rc}" in
+      124|137)
+        read_incomplete=1
+        ;;
+    esac
   else
     printf '%s\n' "$0: ${FUNCNAME[0]}: ERROR: Unrecognized boot identifier '${check_boot}', expected 'this_boot' or 'last_boot'!"
     return 1
@@ -281,18 +293,20 @@ check_service_logs() {
   mv -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" "${TMPDIR}/journalctl_match_filtered.txt"
 
   ## Surface an INCOMPLETE service scan so it is NEVER reported as a clean OK: a cut-off
-  ## at the head cap (the service read's own truncation, previously overwritten by the
-  ## later kernel read before it was tested) or a last-boot backstop timeout. Appended
-  ## AFTER sanitize (our own trusted text), so it is reported even when no error line
-  ## matched; the caller then WARNs and sets a non-zero exit.
+  ## at the head cap (the service read's own truncation -- read before the later kernel read
+  ## resets the shared flag) or a last-boot backstop timeout. The stdout warning below is
+  ## verbose-only DETAIL (the service match output is shown only at verbose>=1); the
+  ## ALWAYS-shown signal is service_scan_incomplete, returned non-zero at the end so the
+  ## caller (check_services.bsh) sets EXIT_CODE and reports an incomplete read at EVERY
+  ## verbosity. The matched-service stdout alone would be swallowed by the verbose gate.
   if [ "${service_truncated}" = '1' ]; then
+    service_scan_incomplete=1
     printf '%s\n' "systemcheck: WARNING: service journal scan truncated at the systemcheck_journal_max_lines cap; log lines after that point were not checked. Raise systemcheck_journal_max_lines to scan further." >> "${TMPDIR}/journalctl_match_filtered.txt"
   fi
-  case "${service_rc}" in
-    124|137)
-      printf '%s\n' "systemcheck: WARNING: previous-boot service journal read timed out (systemcheck_journal_read_timeout); the scan is incomplete and may have missed errors." >> "${TMPDIR}/journalctl_match_filtered.txt"
-      ;;
-  esac
+  if [ "${read_incomplete}" = '1' ]; then
+    service_scan_incomplete=1
+    printf '%s\n' "systemcheck: WARNING: the service journal read did not complete (exit code ${service_rc}: a read timeout or reader failure); the scan is incomplete and may have missed errors." >> "${TMPDIR}/journalctl_match_filtered.txt"
+  fi
 
   stcatn "${TMPDIR}/journalctl_match_filtered.txt" | sort --unique | br_add
   safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt"
@@ -320,6 +334,11 @@ check_service_logs() {
       touch -- "${TMPDIR}/journalctl_kernel_incomplete"
       ;;
   esac
+
+  ## Non-zero ONLY when the service scan was incomplete (cap truncation or a last-boot
+  ## timeout) -- returned AFTER the kernel read + markers are written, so the handoff to
+  ## check_critical_logs is intact. Absent last-boot logs are NOT incomplete (return 0).
+  return "${service_scan_incomplete}"
 }
 
 check_critical_logs() {
@@ -360,7 +379,7 @@ check_critical_logs() {
 }
 
 main() {
-  local check_mode lock_fd
+  local check_mode lock_fd rc=0
   journal_ignore_patterns_list=()
   journal_ignore_fixed_list=()
   source_config
@@ -380,25 +399,37 @@ main() {
   ## actions are directly invokable, so an overlap is reachable. An exclusive lock makes
   ## concurrent runs QUEUE instead of corrupting each other; held until this process
   ## exits (fd close). One root guard covers every shared file, not just one buffer.
+  ## LIMIT: this serializes a single run's file access; it does NOT protect the
+  ## journalctl_kernel.txt HANDOFF across the SEPARATE check_service_logs -> check_critical_logs
+  ## invocations (each is its own process + lock), so a concurrent run can still replace that
+  ## file between a caller's two calls. Closing that gap needs the two actions merged into one
+  ## process (a privleap-action-surface change) -- tracked as a follow-up, not done here.
   exec {lock_fd}> "${TMPDIR}/.lock"
   flock -- "${lock_fd}"
 
   check_mode="${1:-}"
   if [ "${check_mode}" = 'check_service_logs' ]; then
-    check_service_logs "${2:-}"
+    check_service_logs "${2:-}" || rc="${?}"
   elif [ "${check_mode}" = 'check_critical_logs' ]; then
-    check_critical_logs
+    check_critical_logs || rc="${?}"
   elif [ "${check_mode}" = 'get_failed_load_modules_list' ]; then
     ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
       | sed -n "s/.*Failed to insert module '\(.*\)':.*/\1/p" \
       | sanitize-string -- nolimit
   elif [ "${check_mode}" = 'get_kernel_module_key_rejected_count' ]; then
     ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
-      | grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected'
+      | grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected' || rc="${?}"
   else
     printf '%s\n' "$0: ERROR: Unrecognized mode '${check_mode}' specified!" >&2
-    return 1
+    rc=1
   fi
+
+  ## Release the advisory lock explicitly. The fd would close on process exit, but log-checker
+  ## is sourceable and main may be called again in the SAME process (a unit test); a leaked,
+  ## still-locked fd would then self-deadlock the next flock on the same file, because flock
+  ## locks are per OPEN FILE DESCRIPTION and a re-open creates a new one the prior lock blocks.
+  exec {lock_fd}>&-
+  return "${rc}"
 }
 
 if was_executed "${BASH_SOURCE[0]}"; then

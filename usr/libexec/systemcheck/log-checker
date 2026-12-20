@@ -105,29 +105,27 @@ read_journal_bounded() {
   ## Reset per call; set to 1 only when the read is CUT OFF at the cap (below).
   journal_read_truncated=0
   if [ "${max}" = '0' ]; then
-    "${reader[@]}" 2>/dev/null
+    ## Unbounded: no cap, so no BrokenPipeError noise -- merge stderr so a journalctl
+    ## diagnostic (skipped/corrupt file) is still scanned.
+    "${reader[@]}" 2>&1
     return "${?}"
   fi
-  ## Fixed-name buffer in the persistent 0700 TMPDIR, matching journalctl_*.txt and
-  ## cleared at check_service_logs start (bounded to one file, vs mktemp names that
-  ## would accumulate on the persistent cache).
-  ## Reader STDERR is DISCARDED: it is diagnostic, not journal CONTENT. A cap-hit
-  ## makes the Python privleap client raise BrokenPipeError (SIGPIPE=SIG_IGN) -- benign
-  ## noise that must NOT be scanned as a journal line (it matches the error pattern),
-  ## and routing it anywhere either inflates the truncation byte-count (masking a
-  ## failed read as a cap-hit) or false-matches the search patterns. A genuine read
-  ## FAILURE is signalled by the reader's EXIT CODE, which propagates below so
-  ## check_service_logs still WARNs.
-  local buffer rc_head emit_bytes total_bytes
+  ## Fixed-name buffers in the persistent 0700 TMPDIR, matching journalctl_*.txt and
+  ## cleared at check_service_logs start (bounded to these files, vs mktemp names that
+  ## would accumulate on the persistent cache). stdout and stderr are kept SEPARATE so
+  ## only stdout bytes decide truncation and the reader's exit code -- stderr can never
+  ## inflate the count and mask a failed read as a clean cap-hit.
+  local buffer err_file rc_head emit_bytes total_bytes
   local -a st
   buffer="${TMPDIR}/journalctl_read_buffer.txt"
+  err_file="${TMPDIR}/journalctl_read_stderr.txt"
   ## pipefail OFF locally so PIPESTATUS[0] is the reader's own exit. Read ONE past
   ## the cap: more STDOUT bytes than the first 'max' lines means the stream was CUT
   ## OFF. The 'if' keeps a head write failure (e.g. ENOSPC) from aborting under
   ## errexit before the rc checks; both branches only snapshot PIPESTATUS (a later
   ## command resets it, unbinding [1] under nounset).
   set +o pipefail
-  if "${reader[@]}" 2>/dev/null | head -n "$(( max + 1 ))" > "${buffer}"; then
+  if "${reader[@]}" 2> "${err_file}" | head -n "$(( max + 1 ))" > "${buffer}"; then
     st=( "${PIPESTATUS[@]}" )
   else
     st=( "${PIPESTATUS[@]}" )
@@ -135,8 +133,8 @@ read_journal_bounded() {
   set -o pipefail
   rc="${st[0]}"
   rc_head="${st[1]}"
-  ## Byte length decides truncation: more bytes than the first 'max' lines means a
-  ## line was cut off at the cap (binary-safe, with or without a trailing newline).
+  ## STDOUT byte length decides truncation: more bytes than the first 'max' lines
+  ## means a line was cut off at the cap (binary-safe, with or without a newline).
   emit_bytes="$(head -n "${max}" -- "${buffer}" | wc -c)"
   total_bytes="$(wc -c < "${buffer}")"
   ## Emit at most the cap (drop the +1 probe line).
@@ -153,14 +151,20 @@ read_journal_bounded() {
     return "${rc_head}"
   fi
   ## More STDOUT bytes than the first 'max' lines -> the stream was CUT OFF at the
-  ## cap. The reader's own exit here is head's broken-pipe artifact (0 on a single
-  ## buffered flush, non-zero on EPIPE), NOT a genuine failure.
+  ## cap. The reader's exit here is head's broken-pipe artifact (0 on a single buffered
+  ## flush, non-zero on EPIPE) and its stderr is the Python client's BrokenPipeError
+  ## noise -- DISCARD it (scanning it false-matches the error pattern every busy run).
   if [ "${total_bytes}" -gt "${emit_bytes}" ]; then
     journal_read_truncated=1
     return 0
   fi
-  ## Reader reached EOF within the cap: 0 = a complete read; any other code is a
-  ## genuine short read failure -> propagate (no false OK).
+  ## Reader reached EOF within the cap. Its stderr (if any) is a GENUINE journalctl
+  ## diagnostic -- a skipped/corrupt journal file that still exits 0, or an error on a
+  ## read the caller tolerates with '|| true'. EMIT it (capped, uncounted) through the
+  ## scan path so it is reported; a cap-hit's BrokenPipeError never reaches here.
+  head -n "${max}" -- "${err_file}"
+  ## 0 = a complete read; any other code is a genuine short read failure -> propagate
+  ## (no false OK).
   return "${rc}"
 }
 
@@ -172,6 +176,7 @@ check_service_logs() {
   safe-rm --force -- "${TMPDIR}/journalctl_kernel.txt"
   safe-rm --force -- "${TMPDIR}/journalctl_kernel_truncated"
   safe-rm --force -- "${TMPDIR}/journalctl_read_buffer.txt"
+  safe-rm --force -- "${TMPDIR}/journalctl_read_stderr.txt"
   safe-rm --force -- "${TMPDIR}/journalctl_output.txt"
   touch -- "${TMPDIR}/journalctl_output.txt"
 

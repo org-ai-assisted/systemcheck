@@ -294,8 +294,11 @@ main() {
 
   if [ -o xtrace ]; then
     ## NOTE: Not using 'bash -x' as this would disable AppArmor.
-    ## shellopts_with_xtrace dedupes ':xtrace' so the child enables it exactly once.
-    env SHELLOPTS="$(shellopts_with_xtrace)" \
+    ## shellopts_with_xtrace dedupes ':xtrace' and returns the value in the global
+    ## shellopts_with_xtrace_out -- it prints NOTHING, so a command substitution would
+    ## capture the empty string and the child would NOT re-enable xtrace.
+    shellopts_with_xtrace
+    env SHELLOPTS="${shellopts_with_xtrace_out}" \
       /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
   else
     /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"

@@ -94,16 +94,16 @@ read_journal_bounded() {
   ## sane defaults so a direct call WITHOUT main/source_config (a unit test, or a
   ## host lacking the shipped conf) stays bounded and nounset-safe.
   local max="${systemcheck_journal_max_lines:-10000}"
-  ## Config-supplied: validate strictly decimal BEFORE it reaches $(( )) or head.
-  ## A non-decimal value mis-evaluates in arithmetic -- '1-1' -> 0, silently
-  ## DISABLING the cap (unbounded read, no truncation flag), and '10#' coerces only
-  ## the leading literal. Reject it (fail closed; the caller WARNs) as the old
-  ## 'head -n' did. '10#' then parses a leading zero base 10 (010 -> 10, not octal
-  ## 8), matching 'head -n'; a bare 0 stays the documented unbounded escape hatch.
-  if [[ ! "${max}" =~ ^[0-9]+$ ]]; then
+  ## Config-supplied: reject anything but a plain whole number before it reaches
+  ## '$(( max + 1 ))' or 'head -n'. is_whole_number_int64 refuses a leading zero
+  ## (010 would octal-misparse to 8), a non-digit string ($(( )) mis-evaluates it
+  ## -- '1-1' / '10,000' -> 0, silently DISABLING the cap), and an over-int64 value
+  ## (2^64 wraps to 0 = unbounded). Exclude int64 MAX too so the '+ 1' probe below
+  ## cannot overflow to a negative 'head -n'. A bad value fails closed (the caller
+  ## then WARNs); a bare 0 stays the documented unbounded escape hatch.
+  if ! is_whole_number_int64 "${max}" || [ "${max}" = '9223372036854775807' ]; then
     return 1
   fi
-  max=$(( 10#${max} ))
   local t="${systemcheck_journal_read_timeout:-120}"
   local -a reader=( leaprun "${action}" )
   ## timeout can only wrap a real external command -- the privleap client is one.

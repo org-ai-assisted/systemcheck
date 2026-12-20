@@ -224,6 +224,14 @@ apply_journal_max_lines() {
       printf '%s' "${input}"
       return 0
    fi
+   ## Same guard as log-checker's read_journal_bounded: a non-whole / leading-zero
+   ## / over-int64 cap would octal-misparse or error the '${journal_lines[@]:0:...}'
+   ## slice below (010 -> 8; 08/09 -> "value too great for base"). Treat an invalid
+   ## cap as no cap (emit all) rather than silently slicing the wrong count.
+   if ! is_whole_number_int64 "${max}"; then
+      printf '%s' "${input}"
+      return 0
+   fi
    ## Strip per-line '<br>' render tags to count/cut real journal lines, then
    ## br_add re-tags for rendering (same approach as apply_journal_ignore_cli).
    result="${input//<br>/}"

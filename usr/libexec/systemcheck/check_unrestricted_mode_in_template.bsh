@@ -17,7 +17,14 @@ check_unrestricted_mode_in_template() {
   if ! [ -f /run/qubes/this-is-templatevm ]; then
     return 0
   fi
-  if [ "${booted_with_remove_sysmaint_qubes}" = 'false' ]; then
+  ## Warn ONLY on a CONFIRMED unrestricted boot ('true' from sysmaint_state_detection).
+  ## Any other value -- 'false' (confirmed restricted), or the 'unknown' baseline when
+  ## sysmaint_state_detection was skipped -- does NOT emit the definitive "booted
+  ## UNRESTRICTED" warning: asserting that on an undetermined state would be a false claim
+  ## (the same reason the virtualizer 'unknown' baseline keeps its dependent checks skipped
+  ## rather than run). Testing `!= 'true'` (not `= 'false'`) makes the warning independent
+  ## of the exact baseline sentinel.
+  if [ "${booted_with_remove_sysmaint_qubes}" != 'true' ]; then
     return 0
   fi
 

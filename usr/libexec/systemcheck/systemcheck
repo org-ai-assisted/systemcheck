@@ -413,22 +413,25 @@ systemcheck_main() {
    ## the virtualizer globals; check_user_sysmaint_split/secure_boot/privilege_escalation_tool/
    ## unrestricted_mode_in_template/operating_system read the sysmaint ones). A skipped
    ## detection leaves them unset -> the bare read aborts the WHOLE run under nounset.
-   ## Baseline to each detection's OWN not-run/indeterminate default, so a skipped detection
-   ## behaves EXACTLY like that detection's indeterminate path (an empty "" would instead feed
-   ## a wrong value: virtualizer "" prints an empty tool/virtualizer name, and
-   ## booted_with_remove_sysmaint_qubes is compared `= 'false'`, so "" emits a false
-   ## UNRESTRICTED-mode warning). The detection overwrites these with the real value when it runs.
+   ## Baseline to each detection's not-run/indeterminate value, NEVER to a confirmed-safe one:
+   ## a skipped security check must not read as a definitive "all clear". An empty "" is also
+   ## wrong (virtualizer "" prints an empty tool/virtualizer name).
    ##  - virtualizer_detection: tool name defaults to systemd-detect-virt (preparation.bsh:371),
    ##    tool-unavailable to false (:377), and an undetermined result to "unknown" (:381,:401).
    ##    "unknown" (not "none") keeps FDE/GRUB-password checks SKIPPED, matching the
    ##    tool-unavailable path -- those checks run only when bare metal is CONFIRMED (= "none").
-   ##  - sysmaint_state_detection: all three outputs default to 'false' (preparation.bsh:412-414).
+   ##  - sysmaint_state_detection: split/session default 'false' (preparation.bsh:412-413) and are
+   ##    read by positive `= "true"` checks, so 'false' == their not-detected path. But
+   ##    booted_with_remove_sysmaint_qubes feeds a SECURITY warning, so it baselines to the
+   ##    indeterminate "unknown" (NOT 'false', the confirmed-restricted value): the consumer
+   ##    check_unrestricted_mode_in_template warns ONLY on a confirmed 'true', so "unknown" neither
+   ##    falsely warns nor falsely clears. The detection overwrites all of these when it runs.
    [ -v systemcheck_virtualizer_detected ] || systemcheck_virtualizer_detected="unknown"
    [ -v systemcheck_virtualizer_tool_unavailable ] || systemcheck_virtualizer_tool_unavailable="false"
    [ -v systemcheck_virt_detection_tool ] || systemcheck_virt_detection_tool="systemd-detect-virt"
    [ -v user_sysmaint_split_installed ] || user_sysmaint_split_installed="false"
    [ -v booted_in_sysmaint_session ] || booted_in_sysmaint_session="false"
-   [ -v booted_with_remove_sysmaint_qubes ] || booted_with_remove_sysmaint_qubes="false"
+   [ -v booted_with_remove_sysmaint_qubes ] || booted_with_remove_sysmaint_qubes="unknown"
    ## Cross-check Tor port-detection results: check_tor_socks_or_trans_port sets these only
    ## on a path that actually probed, then check_stream_isolation reads them bare. A skipped
    ## or non-probing connectivity check leaves them unset -> abort under nounset.

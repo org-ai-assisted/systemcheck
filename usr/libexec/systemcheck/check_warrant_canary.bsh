@@ -167,8 +167,10 @@ ${canary_recommendation}</p>"
    local canary_download_unixtime="" canary_download_human_readable=""
    if [ -f /var/lib/canary/canary_last_done ]; then
       ## Same bound as canary-unixtime.txt above: canary_last_done is written by the separate
-      ## confined 'canary' account, so cap the buffered read against a huge-file memory balloon
-      ## (date rejects any non-numeric result anyway).
+      ## confined 'canary' account, so cap the buffered read against a huge-file memory balloon.
+      ## This value is VERBOSE-DEBUG ONLY (the "Canary Download Time" line) and never gates the
+      ## staleness check, so it is not strictly validated: a bad parse falls back to "" via the
+      ## `|| true` on the date call (GNU date tolerates surrounding whitespace around the digits).
       canary_download_unixtime="$(timeout --kill-after="5" "5" head -c 4096 -- /var/lib/canary/canary_last_done)" || true
       canary_download_human_readable="$(date --utc --date "@${canary_download_unixtime}")" || true
    fi

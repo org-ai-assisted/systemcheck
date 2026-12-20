@@ -198,7 +198,15 @@ read_journal_bounded() {
 
 check_service_logs() {
   local grep_ignore_fixed_items_command journal_ignore_fixed_item grep_ignore_patterns_command journal_ignore_pattern_item journal_search_pattern_list check_boot
-  local service_truncated=0 service_rc=0 kernel_rc=0 service_scan_incomplete=0 read_incomplete=0
+  local service_truncated=0 service_rc=0 kernel_rc=0 read_incomplete=0
+
+  ## GLOBAL (not local): main reads it after this returns to set its exit code. A global --
+  ## not the return value -- because capturing the return via `check_service_logs || rc=$?`
+  ## would run this ENTIRE body with errexit OFF (bash: a function on the LHS of || is
+  ## errexit-exempt throughout), silently swallowing an unguarded read/pipeline failure
+  ## (e.g. the this_boot kernel read below) into a clean scan. Reset here so a direct call
+  ## without main starts clean.
+  service_scan_incomplete=0
 
   check_boot="${1:-}"
 
@@ -211,22 +219,26 @@ check_service_logs() {
   touch -- "${TMPDIR}/journalctl_output.txt"
 
   if [ "${check_boot}" = 'this_boot' ]; then
-    ## this_boot: the current journal must be readable. ANY non-zero read (a backstop
-    ## timeout 124/137, or a privleap/reader failure) means the scan is INCOMPLETE -- there
-    ## is no absent-logs tolerance for the running system. journal_read_truncated must be
-    ## read HERE, before the later kernel read resets it on entry (that reset silently
-    ## discarded the service read's own cap cut-off).
-    read_journal_bounded read-journalctl-logs-this-boot >> "${TMPDIR}/journalctl_output.txt" || service_rc="${?}"
+    ## this_boot: the current journal MUST be readable -- NO absent-logs tolerance for the
+    ## running system. A SIMPLE command (no `|| service_rc=$?`): errexit stays ACTIVE inside
+    ## read_journal_bounded, so ANY hard failure (backstop timeout 124/137, a privleap/reader
+    ## failure, or an ENOSPC short emit of the capped buffer to stdout) ABORTS -- check_service_logs
+    ## then exits non-zero and the caller reports an incomplete read. A cap cut-off is NOT a
+    ## failure (read_journal_bounded returns 0): it is carried by journal_read_truncated, read
+    ## HERE before the later kernel read resets it on entry.
+    read_journal_bounded read-journalctl-logs-this-boot >> "${TMPDIR}/journalctl_output.txt"
     service_truncated="${journal_read_truncated}"
-    if [ "${service_rc}" != '0' ]; then
-      read_incomplete=1
-    fi
   elif [ "${check_boot}" = 'last_boot' ]; then
     ## Absent last boot logs must not be permitted to cause script failure, as
     ## this would break systemcheck under Qubes OS -- so a non-zero read is tolerated.
     ## But CAPTURE the code: a backstop TIMEOUT (124/137) is a wedged read, NOT absent
     ## logs, so it alone is surfaced as incomplete. journal_read_truncated must be read
     ## HERE, before the later kernel read resets it on entry.
+    ## LIMIT: `|| service_rc` suppresses errexit inside read_journal_bounded, so a NON-124/137
+    ## emit failure (e.g. ENOSPC) is indistinguishable from tolerated absent last-boot logs and
+    ## is NOT flagged incomplete. Accepted: the absent-logs tolerance cannot tell them apart by
+    ## exit code, and previous-boot logs are historical; the running-system this_boot path above
+    ## has no such tolerance and errexit catches every hard failure there.
     read_journal_bounded read-journalctl-logs-last-boot >> "${TMPDIR}/journalctl_output.txt" || service_rc="${?}"
     service_truncated="${journal_read_truncated}"
     case "${service_rc}" in
@@ -334,11 +346,8 @@ check_service_logs() {
       touch -- "${TMPDIR}/journalctl_kernel_incomplete"
       ;;
   esac
-
-  ## Non-zero ONLY when the service scan was incomplete (cap truncation or a last-boot
-  ## timeout) -- returned AFTER the kernel read + markers are written, so the handoff to
-  ## check_critical_logs is intact. Absent last-boot logs are NOT incomplete (return 0).
-  return "${service_scan_incomplete}"
+  ## Incompleteness is carried by the service_scan_incomplete GLOBAL (set above), read by
+  ## main -- NOT by this function's return value (see the global's comment at the top).
 }
 
 check_critical_logs() {
@@ -409,14 +418,25 @@ main() {
 
   check_mode="${1:-}"
   if [ "${check_mode}" = 'check_service_logs' ]; then
-    check_service_logs "${2:-}" || rc="${?}"
+    ## Simple command, NOT `|| rc=$?`: keep errexit ACTIVE inside check_service_logs so an
+    ## unguarded internal read/pipeline failure (e.g. the this_boot kernel read) still
+    ## aborts -- an errexit abort propagates a non-zero exit, which the caller reports as an
+    ## incomplete read. A SUCCESSFUL-but-incomplete scan (cap truncation / last-boot
+    ## timeout) is signalled via the service_scan_incomplete global instead.
+    check_service_logs "${2:-}"
+    rc="${service_scan_incomplete}"
   elif [ "${check_mode}" = 'check_critical_logs' ]; then
-    check_critical_logs || rc="${?}"
+    check_critical_logs
   elif [ "${check_mode}" = 'get_failed_load_modules_list' ]; then
+    ## `|| rc=$?` on the PIPELINE (not a function body -- no errexit leak) so a sed/
+    ## sanitize-string failure surfaces as a non-zero main exit in EVERY invocation mode
+    ## (sourced, or on a caller's LHS of ||), matching the other dispatch branches.
     ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
       | sed -n "s/.*Failed to insert module '\(.*\)':.*/\1/p" \
-      | sanitize-string -- nolimit
+      | sanitize-string -- nolimit || rc="${?}"
   elif [ "${check_mode}" = 'get_kernel_module_key_rejected_count' ]; then
+    ## A pipeline (not a function body), so `|| rc=$?` does NOT leak errexit-off into a
+    ## function; grep --count exits 1 on zero matches, preserved as the prior exit.
     ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
       | grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected' || rc="${?}"
   else

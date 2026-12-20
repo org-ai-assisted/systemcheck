@@ -168,7 +168,11 @@ ${debugging_information}</p>"
       return 0
    fi
 
-   local number_upgraded line first_char
+   ## Set only inside the apt-output parse loop; read unconditionally below. A parse that
+   ## matched no 'N upgraded' line would leave it unset and abort under nounset. Empty
+   ## matches the pre-nounset unset read (-> the 'can be updated' branch, the fail-safe
+   ## side vs a false '0 = no updates').
+   local number_upgraded="" line first_char
 
    ## Can not simply use
    ## number_upgraded="$(echo "$check_os_output" | grep -Po "^\d+ (?=upgraded)")"

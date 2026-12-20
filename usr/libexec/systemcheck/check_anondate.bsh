@@ -11,9 +11,13 @@
 
 ## Used by check_tor_bootstrap and check_anondate_show and check_anondate_show.
 check_anondate_do() {
-   local type tor_consensus_status current_time_in_valid_range
-   local tor_consensus_valid_after tor_consensus_valid_until tor_consensus_middle_range
-   local tor_cert_lifetime_output tor_cert_lifetime_valid tor_cert_valid_after
+   ## The leaprun-result locals are set only inside the 'consensus != none' / cert blocks
+   ## but read unconditionally afterwards (the suggested-date selection reads
+   ## tor_consensus_middle_range and tor_cert_valid_after even when consensus is 'none'):
+   ## baseline empty so a none-consensus run does not abort under nounset.
+   local type tor_consensus_status current_time_in_valid_range=""
+   local tor_consensus_valid_after="" tor_consensus_valid_until="" tor_consensus_middle_range=""
+   local tor_cert_lifetime_output tor_cert_lifetime_valid tor_cert_valid_after=""
    local current_time_in_utc current_time_short current_time_torish
    local permission_expected
 

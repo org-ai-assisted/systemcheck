@@ -360,6 +360,15 @@ systemcheck_main() {
    [ -v EXIT_CODE ] || EXIT_CODE="0"
    ## Optional env override to skip the root check.
    [ -v ROOT_CHECK ] || ROOT_CHECK=""
+   ## Cleanup runs from the SIGTERM/SIGINT/SIGUSR2/EXIT traps, which are armed as soon as
+   ## cleanup.bsh is sourced -- i.e. BEFORE preparation sets these. A signal or error
+   ## during parse_cmd/early startup would fire cleanup with them unset, aborting the
+   ## cleanup itself under nounset (masking the real exit). Baseline them; preparation
+   ## overwrites with the real temp dir / window titles. (SIGNAL_TYPE is set by each trap
+   ## handler before cleanup's body; IDENTIFIER is set at top level.)
+   [ -v TEMP_DIR ] || TEMP_DIR=""
+   [ -v TITLE_X ] || TITLE_X=""
+   [ -v TITLE_CLI ] || TITLE_CLI=""
    ## Optional env overrides on the confinement allowlist: forwarded only when the
    ## caller set them, so unset on a normal run. Each is read bare by a check
    ## (curl pin arg, IP-forwarding exit toggle), so baseline them like ROOT_CHECK or
@@ -397,11 +406,35 @@ systemcheck_main() {
    ## on a path where Tor could not be detected, then reads it on a later call.
    [ -v NOT_USING_TOR ] || NOT_USING_TOR=""
 
+   ## Outputs of the SKIPPABLE detection functions (virtualizer_detection,
+   ## sysmaint_state_detection) -- each set by a detection that --skip, or a check running
+   ## before the detection, can bypass, then read BARE by a later consumer check across
+   ## function boundaries (check_virtualizer/pvclock/grub_security/full_disk_encryption read
+   ## the virtualizer globals; check_user_sysmaint_split/secure_boot/privilege_escalation_tool
+   ## read the sysmaint ones). A skipped detection leaves them unset -> the bare read aborts
+   ## the WHOLE run under nounset. Baseline the SAME empty value the pre-nounset unset read
+   ## yielded; the detection overwrites it with the real value when it runs.
+   [ -v systemcheck_virtualizer_detected ] || systemcheck_virtualizer_detected=""
+   [ -v systemcheck_virtualizer_tool_unavailable ] || systemcheck_virtualizer_tool_unavailable=""
+   [ -v systemcheck_virt_detection_tool ] || systemcheck_virt_detection_tool=""
+   [ -v user_sysmaint_split_installed ] || user_sysmaint_split_installed=""
+   [ -v booted_in_sysmaint_session ] || booted_in_sysmaint_session=""
+   ## Cross-check Tor port-detection results: check_tor_socks_or_trans_port sets these only
+   ## on a path that actually probed, then check_stream_isolation reads them bare. A skipped
+   ## or non-probing connectivity check leaves them unset -> abort under nounset.
+   [ -v CHECK_TOR_RESULT_SOCKS_PORT ] || CHECK_TOR_RESULT_SOCKS_PORT=""
+   [ -v CHECK_TOR_RESULT_TRANS_PORT ] || CHECK_TOR_RESULT_TRANS_PORT=""
+
    ## This MUST be done before parse_cmd_options is called, or systemcheck
    ## may execute arbitrary Bash commands present in the 'verbose' env var.
    if ! is_whole_number "${verbose}"; then
      verbose="0"
    fi
+
+   ## Project identity BEFORE parse_cmd_options: `--help` is handled during parse and
+   ## help_cli prints PROJECT_NAME/PROJECT_HOMEPAGE -- resolve them first so --help does
+   ## not abort under nounset. preparation re-invokes it harmlessly.
+   determine_project_name
 
    parse_cmd_options "$@" ## parse_cmd
 

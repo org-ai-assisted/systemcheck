@@ -633,6 +633,22 @@ get_local_derivative_version() {
    fi
 }
 
+determine_project_name() {
+   ## Project identity (name + homepage + lowercase). MUST be resolvable BEFORE
+   ## parse_cmd_options, because `systemcheck --help` is handled during parse (help_cli
+   ## prints PROJECT_NAME/PROJECT_HOMEPAGE) -- an unset read there aborts the whole run
+   ## under nounset. preparation re-invokes this harmlessly (idempotent, no dependencies).
+   if test -f /usr/share/whonix/marker ; then
+      PROJECT_HOMEPAGE="https://www.whonix.org"
+      PROJECT_NAME="Whonix"
+      PROJECT_NAME_LOWERCASE="whonix"
+   else
+      PROJECT_HOMEPAGE="https://www.kicksecure.com"
+      PROJECT_NAME="Kicksecure"
+      PROJECT_NAME_LOWERCASE="kicksecure"
+   fi
+}
+
 preparation() {
    ## For package 'msgcollector' function 'msgdispatcher_init'.
    [ -v who_ami ] || who_ami="$(whoami)"
@@ -677,15 +693,7 @@ preparation() {
       my_tty="none"
    fi
 
-   if test -f /usr/share/whonix/marker ; then
-      PROJECT_HOMEPAGE="https://www.whonix.org"
-      PROJECT_NAME="Whonix"
-      PROJECT_NAME_LOWERCASE="whonix"
-   else
-      PROJECT_HOMEPAGE="https://www.kicksecure.com"
-      PROJECT_NAME="Kicksecure"
-      PROJECT_NAME_LOWERCASE="kicksecure"
-   fi
+   determine_project_name
 
    user_name="user"
    TEMP_DIR="$(mktemp --directory)"

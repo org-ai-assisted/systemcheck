@@ -173,7 +173,7 @@ ${canary_recommendation}</p>"
 
    ## 4 weeks = 2419200
    maximum_age=2419200
-   canary_expiration_unixtime=$(( ${canary_signature_unixtime_sanitized} + ${maximum_age} ))
+   canary_expiration_unixtime=$(( canary_signature_unixtime_sanitized + maximum_age ))
 
    canary_expiration_human_readable="$(date --utc --date "@${canary_expiration_unixtime}")"
 

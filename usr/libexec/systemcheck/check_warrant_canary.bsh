@@ -109,7 +109,11 @@ If this warning happens only after boot or is transient it can be safely ignored
     fi
 
    local canary_signed_unixtime_raw
-   if ! canary_signed_unixtime_raw="$(timeout --kill-after="5" "5" cat -- "/var/lib/canary/canary-unixtime.txt")" ; then
+   ## Bound the read: canary-unixtime.txt is written by the separate AppArmor-confined
+   ## 'canary' account, so bound how much of it is buffered before the exact-length-10
+   ## validation below -- a head cap keeps a huge file from ballooning memory while still
+   ## failing the length check (any read != 10 chars is rejected).
+   if ! canary_signed_unixtime_raw="$(timeout --kill-after="5" "5" head -c 4096 -- "/var/lib/canary/canary-unixtime.txt")" ; then
       local MSG="\
 <p>${warrant_canary_check_link}: timeout reading file <code>/var/lib/canary/canary-unixtime.txt</code>.
 <br>

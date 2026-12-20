@@ -80,8 +80,11 @@ read_journal_bounded() {
   ## SIGPIPEs the reader so it STOPS early -- the read is O(N), not O(journal
   ## size), which is the fix for the leak-test "hang". The timeout is a generous
   ## backstop for a wedged reader. Emits the bounded lines on stdout. Returns
-  ## non-zero ONLY on a backstop timeout, so a caller can WARN (never a false OK);
-  ## the expected head-close SIGPIPE is NOT treated as an error.
+  ## non-zero on a backstop timeout OR a genuine reader failure (a denied or
+  ## broken privleap action), so an unguarded caller aborts and check_services.bsh
+  ## WARNS -- never a false OK on a failed read. The expected head-close SIGPIPE at
+  ## the line cap is NOT an error; the truncation it implies on the kernel scan is
+  ## surfaced by check_critical_logs.
   local action="${1}" rc
   ## source_config (30_default.conf) normally sets these; fall back to the same
   ## sane defaults so a direct call WITHOUT main/source_config (a unit test, or a
@@ -107,11 +110,16 @@ read_journal_bounded() {
   rc="${PIPESTATUS[0]}"
   set -o pipefail
   case "${rc}" in
-    124|137)
-      return "${rc}"
+    0|141)
+      ## 0 = reader finished within the cap. 141 = head closed the pipe at the
+      ## cap and SIGPIPE'd the reader (expected once the journal exceeds max);
+      ## not an error.
+      return 0
       ;;
     *)
-      return 0
+      ## A backstop timeout (124/137) OR a genuine reader failure: propagate so
+      ## the caller never reads a FAILED journal read as a clean journal.
+      return "${rc}"
       ;;
   esac
 }
@@ -202,7 +210,7 @@ check_service_logs() {
 }
 
 check_critical_logs() {
-   local hard_critical log_file matched
+   local hard_critical log_file matched kernel_max kernel_lines
 
    log_file="${TMPDIR}/journalctl_kernel.txt"
    if ! test -e "${log_file}"; then
@@ -216,6 +224,18 @@ check_critical_logs() {
    ## is very unlikely to happen, and the kinds of logs we search for are
    ## unlikely to be ones an attacker can influence.
    { grep --text --ignore-case --extended-regexp -- "${hard_critical}" "${log_file}" || true; } | sort --unique | sanitize-string --no-block -- nolimit > "${matched}"
+
+   ## The kernel stream is head-capped by read_journal_bounded
+   ## (systemcheck_journal_max_lines). A file AT the cap was truncated, so a
+   ## critical kernel message PAST the cap was never scanned -- surface that
+   ## instead of implying a clean result (a silent false OK on a hardware fault).
+   kernel_max="${systemcheck_journal_max_lines:-10000}"
+   if [ "${kernel_max}" != '0' ]; then
+      kernel_lines="$(wc -l < "${log_file}")"
+      if [ "${kernel_lines}" -ge "${kernel_max}" ]; then
+         printf '%s\n' "systemcheck: WARNING: kernel log scan truncated at ${kernel_max} lines; a critical kernel message after that point was not checked. Raise systemcheck_journal_max_lines to scan further." >> "${matched}"
+      fi
+   fi
 
    stcatn "${matched}" | br_add
 

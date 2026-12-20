@@ -32,8 +32,7 @@ case "$1" in
       ## Allow running tor-circuit-established-check.
       adduser canary debian-tor
 
-      ## The systemcheck account is created in the preinst (before privleapd
-      ## validates the persistent-users carve-out at its configure).
+      adduser --home /var/lib/systemcheck --no-create-home --quiet --system --group systemcheck || true
 
       ## Add systemcheck to group debian-tor so it can read
       ## /run/tor/control.authcookie which is required to check for Tor

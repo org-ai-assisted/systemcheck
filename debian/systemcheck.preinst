@@ -20,20 +20,6 @@ true "
 #####################################################################
 "
 
-## Create the systemcheck system account in the PREINST, not the postinst, so
-## it exists before privleapd validates
-## /usr/lib/privleap/conf.d/systemcheck.conf's [persistent-users] entry.
-## privleapd fails closed on a nonexistent persistent user, and a
-## Depends-ordered install configures privleapd BEFORE this package's postinst
-## -- so a postinst-created account is too late. preinst runs in the unpack
-## phase, ahead of every configure. (The non-persistent canary account and the
-## group memberships stay in the postinst.)
-case "${1:-}" in
-   install|upgrade)
-      adduser --home /var/lib/systemcheck --no-create-home --quiet --system --group systemcheck || true
-   ;;
-esac
-
 legacy_settings_folder_migrate() {
    if [ -f "/var/lib/whonix/do_once/${FUNCNAME[0]}_version_1" ]; then
       return 0

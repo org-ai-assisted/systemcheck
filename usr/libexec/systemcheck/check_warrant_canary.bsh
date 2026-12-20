@@ -153,7 +153,11 @@ ${canary_recommendation}</p>"
       return 0
    fi
 
-   local canary_download_unixtime canary_download_human_readable
+   ## Initialize: on a first download the timestamp file can exist before
+   ## canary_completed writes canary_last_done, leaving these unset -- and the
+   ## debug MSG below references canary_download_human_readable unconditionally,
+   ## which aborts the run under nounset. The branch still replaces both values.
+   local canary_download_unixtime="" canary_download_human_readable=""
    if [ -f /var/lib/canary/canary_last_done ]; then
       canary_download_unixtime="$(cat -- /var/lib/canary/canary_last_done)" || true
       canary_download_human_readable="$(date --utc --date "@${canary_download_unixtime}")" || true

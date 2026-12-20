@@ -82,9 +82,12 @@ read_journal_bounded() {
   ## backstop for a wedged reader. Emits the bounded lines on stdout. Returns
   ## non-zero on a backstop timeout OR a genuine reader failure (a denied or
   ## broken privleap action), so an unguarded caller aborts and check_services.bsh
-  ## WARNS -- never a false OK on a failed read. The expected head-close SIGPIPE at
-  ## the line cap is NOT an error; the truncation it implies on the kernel scan is
-  ## surfaced by check_critical_logs.
+  ## WARNS -- never a false OK on a failed read. A head-close at the cap is NOT a
+  ## failure, but it cannot be told from a real error by EXIT CODE: the privleap
+  ## client is Python with SIGPIPE=SIG_IGN, so a closed pipe exits 1 (the same code
+  ## a genuine failure uses), NOT 141 -- so the cap-hit is recognised by OUTPUT SIZE
+  ## instead (a read that filled the cap was cut off at the pipe). The truncation it
+  ## implies on the kernel scan is surfaced by check_critical_logs.
   local action="${1}" rc
   ## source_config (30_default.conf) normally sets these; fall back to the same
   ## sane defaults so a direct call WITHOUT main/source_config (a unit test, or a
@@ -102,23 +105,33 @@ read_journal_bounded() {
     "${reader[@]}" 2>&1
     return "${?}"
   fi
-  ## pipefail OFF locally: head closing the pipe after N lines SIGPIPEs the reader
-  ## (141) -- expected once the journal exceeds the cap, not an error. PIPESTATUS[0]
-  ## still exposes a backstop timeout (124) / its follow-up SIGKILL (137).
+  ## pipefail OFF locally: head closes the pipe at the cap; PIPESTATUS[0] then holds
+  ## the reader's own exit (a backstop timeout 124 / its SIGKILL 137, a broken pipe,
+  ## or a genuine failure). Buffer the (cap-bounded) output so its line count can
+  ## tell a cap-hit from a real error -- the exit code alone cannot (see header).
+  local out_file got
+  out_file="$(mktemp)"
   set +o pipefail
-  "${reader[@]}" 2>&1 | head -n "${max}"
+  "${reader[@]}" 2>&1 | head -n "${max}" > "${out_file}"
   rc="${PIPESTATUS[0]}"
   set -o pipefail
+  got="$(wc -l < "${out_file}")"
+  cat -- "${out_file}"
+  safe-rm --force -- "${out_file}"
   case "${rc}" in
-    0|141)
-      ## 0 = reader finished within the cap. 141 = head closed the pipe at the
-      ## cap and SIGPIPE'd the reader (expected once the journal exceeds max);
-      ## not an error.
+    0)
+      ## Reader finished within the cap.
       return 0
       ;;
+    124|137)
+      ## Backstop timeout or its follow-up SIGKILL: a wedged reader, never clean.
+      return "${rc}"
+      ;;
     *)
-      ## A backstop timeout (124/137) OR a genuine reader failure: propagate so
-      ## the caller never reads a FAILED journal read as a clean journal.
+      ## Non-zero reader exit. Output filled the cap -> head closed the pipe and
+      ## this is the expected broken-pipe exit, not an error. A SHORT read that
+      ## still failed is genuine -> propagate, so no false OK on a bad read.
+      [ "${got}" -ge "${max}" ] && return 0
       return "${rc}"
       ;;
   esac

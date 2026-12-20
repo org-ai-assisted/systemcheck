@@ -87,7 +87,7 @@ read_journal_bounded() {
   ## client is Python with SIGPIPE=SIG_IGN, so a closed pipe exits 1 (the same code
   ## a genuine failure uses), NOT 141 -- and a reader whose whole output lands in
   ## one pipe write even exits 0 before head closes. So truncation is decided by
-  ## COUNT, not exit code: read ONE past the cap and compare (got > max). The
+  ## output LENGTH, not exit code: read ONE past the cap and byte-compare. The
   ## truncation it implies on the kernel scan is surfaced by check_critical_logs.
   local action="${1}" rc
   ## source_config (30_default.conf) normally sets these; fall back to the same
@@ -105,34 +105,42 @@ read_journal_bounded() {
   ## Reset per call; set to 1 only when the read is CUT OFF at the cap (below).
   journal_read_truncated=0
   if [ "${max}" = '0' ]; then
-    "${reader[@]}"
+    "${reader[@]}" 2>&1
     return "${?}"
   fi
-  ## Buffer the cap-bounded read in a temp file so its line COUNT decides truncation
-  ## deterministically and BINARY-SAFELY (head/wc are byte-oriented; the journal
-  ## carries control bytes). RETURN-trap the temp file so no return path leaks it.
-  ## Buffer the cap-bounded read in a FIXED-name file under TMPDIR (cleared with the
-  ## other journalctl_* buffers at check_service_logs start, so no temp file leaks or
-  ## accumulates -- not mktemp). stderr is NOT captured (left on the caller's
-  ## stderr): journal content is the reader's stdout, a reader failure shows in the
-  ## return code, and merged stderr would inflate the count and mask a short read.
-  local buffer got rc_head
+  ## Buffer the cap-bounded read in a per-call mktemp file (NOT a fixed name:
+  ## several log-checker privleap actions run concurrently as the same 'systemcheck'
+  ## user and would clobber a shared path; mktemp is also O_EXCL 0600 and needs no
+  ## pre-set TMPDIR, so a directly-sourced call stays safe) so truncation is decided
+  ## by BYTE length -- binary-safe (head/wc are byte-oriented; the journal carries
+  ## control bytes) and immune to a missing trailing newline.
+  ## 2>&1: log-checker runs 'exec 2>&1', so reader stderr left unmerged escapes RAW
+  ## to stdout, bypassing the grep/sanitize path and the journal_ignore lists --
+  ## merge it into the scanned pipe. A reader failure still shows in the exit code.
+  local out_file rc_head emit_bytes total_bytes
   local -a st
-  buffer="${TMPDIR}/journalctl_read_buffer.txt"
+  out_file="$(mktemp)" || return 1
   ## pipefail OFF locally so PIPESTATUS[0] is the reader's own exit. Read ONE past
-  ## the cap: a full cap PLUS one more line means the stream was CUT OFF.
+  ## the cap: content beyond the first 'max' lines means the stream was CUT OFF.
+  ## The 'if' keeps a head write failure (e.g. ENOSPC) from aborting under errexit
+  ## before cleanup and the checks below; both branches only snapshot PIPESTATUS
+  ## (any later command resets it, unbinding [1] under nounset).
   set +o pipefail
-  "${reader[@]}" | head -n "$(( max + 1 ))" > "${buffer}"
-  ## Snapshot the whole array in ONE command: any later command (even the next
-  ## assignment or 'set') resets PIPESTATUS, unbinding [1] under nounset.
-  st=( "${PIPESTATUS[@]}" )
+  if "${reader[@]}" 2>&1 | head -n "$(( max + 1 ))" > "${out_file}"; then
+    st=( "${PIPESTATUS[@]}" )
+  else
+    st=( "${PIPESTATUS[@]}" )
+  fi
   set -o pipefail
   rc="${st[0]}"
   rc_head="${st[1]}"
-  got="$(wc -l < "${buffer}")"
+  ## Bytes of the first 'max' lines vs the whole buffer: more bytes means a line
+  ## beyond the cap exists (truncated), with or without a trailing newline.
+  emit_bytes="$(head -n "${max}" -- "${out_file}" | wc -c)"
+  total_bytes="$(wc -c < "${out_file}")"
   ## Emit at most the cap (drop the +1 probe line), then drop the buffer.
-  head -n "${max}" -- "${buffer}"
-  safe-rm --force -- "${buffer}"
+  head -n "${max}" -- "${out_file}"
+  safe-rm --force -- "${out_file}"
   ## A backstop timeout / its follow-up SIGKILL is a wedged reader -> propagate even
   ## at the cap (an incomplete read is never a clean cap-hit).
   case "${rc}" in
@@ -144,10 +152,10 @@ read_journal_bounded() {
   if [ "${rc_head}" != '0' ]; then
     return "${rc_head}"
   fi
-  ## More than the cap was produced -> the stream was CUT OFF at the cap. The
+  ## More bytes than the first 'max' lines -> the stream was CUT OFF at the cap. The
   ## reader's own exit here is head's broken-pipe artifact (0 on a single buffered
   ## flush, non-zero on EPIPE), NOT a genuine failure.
-  if [ "${got}" -gt "${max}" ]; then
+  if [ "${total_bytes}" -gt "${emit_bytes}" ]; then
     journal_read_truncated=1
     return 0
   fi
@@ -163,7 +171,6 @@ check_service_logs() {
 
   safe-rm --force -- "${TMPDIR}/journalctl_kernel.txt"
   safe-rm --force -- "${TMPDIR}/journalctl_kernel_truncated"
-  safe-rm --force -- "${TMPDIR}/journalctl_read_buffer.txt"
   safe-rm --force -- "${TMPDIR}/journalctl_output.txt"
   touch -- "${TMPDIR}/journalctl_output.txt"
 

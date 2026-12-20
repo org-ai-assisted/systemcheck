@@ -155,13 +155,17 @@ read_journal_bounded() {
   ## means a line was cut off at the cap (binary-safe, with or without a newline).
   emit_bytes="$(head -n "${max}" -- "${buffer}" | wc -c)"
   total_bytes="$(wc -c < "${buffer}")"
-  ## Emit at most the cap (drop the +1 probe line). GUARD the write: a failure to emit the
-  ## capped buffer to stdout (e.g. ENOSPC on the caller's redirect target) is a genuine short
-  ## read -- return non-zero so a caller sees it WITHOUT relying on its errexit (every caller
-  ## captures this read with `|| x=$?`, which runs this body errexit-off).
-  head -n "${max}" -- "${buffer}" || return "${?}"
+  ## Emit at most the cap (drop the +1 probe line). CAPTURE a write failure (e.g. ENOSPC on
+  ## the caller's redirect target) but do NOT return on it yet: the wedged-reader timeout
+  ## (124/137) and the cap-truncation classified just below MUST take precedence. An emit
+  ## failure that COINCIDES with a timeout or a truncation (same full TMPDIR) would otherwise
+  ## overwrite 124/137 (or clear the truncation signal) with head's bare 1, which last_boot
+  ## tolerates as absent logs -- a false clean scan. A PURE emit failure is surfaced after
+  ## those checks, so a caller still sees it WITHOUT relying on its errexit.
+  local emit_rc=0
+  head -n "${max}" -- "${buffer}" || emit_rc="${?}"
   ## A backstop timeout / its follow-up SIGKILL is a wedged reader -> propagate even
-  ## at the cap (an incomplete read is never a clean cap-hit).
+  ## at the cap (an incomplete read is never a clean cap-hit); takes precedence over emit_rc.
   case "${rc}" in
     124|137)
       return "${rc}"
@@ -178,6 +182,11 @@ read_journal_bounded() {
   if [ "${total_bytes}" -gt "${emit_bytes}" ]; then
     journal_read_truncated=1
     return 0
+  fi
+  ## Timeout and truncation ruled out: a PURE stdout-emit failure is still a short read
+  ## (the capped buffer did not fully reach the caller) -> surface it now, unmasked.
+  if [ "${emit_rc}" != '0' ]; then
+    return "${emit_rc}"
   fi
   ## Reader reached EOF within the cap. Its stderr (if any) is a GENUINE journalctl
   ## diagnostic -- a skipped/corrupt journal file that still exits 0, or an error on a
@@ -386,11 +395,13 @@ check_critical_logs() {
       printf '%s\n' "systemcheck: WARNING: kernel log scan truncated at the systemcheck_journal_max_lines cap; a critical kernel message after that point was not checked. Raise systemcheck_journal_max_lines to scan further." >> "${matched}"
    fi
 
-   ## A previous-boot kernel read that hit the backstop timeout: the scan is incomplete,
-   ## so surface it rather than report a clean OK (distinct wording from a cap cut-off).
+   ## The kernel read did not complete: the scan is incomplete, so surface it rather than
+   ## report a clean OK (distinct wording from a cap cut-off). Boot- AND cause-neutral: the
+   ## one marker is set for a last_boot backstop timeout (124/137) AND for ANY current-boot
+   ## kernel-read failure, so it must not claim "previous-boot" or "timed out" specifically.
    incomplete_marker="${TMPDIR}/journalctl_kernel_incomplete"
    if test -e "${incomplete_marker}"; then
-      printf '%s\n' "systemcheck: WARNING: previous-boot kernel log read timed out (systemcheck_journal_read_timeout); the scan is incomplete and a critical kernel message may not have been checked." >> "${matched}"
+      printf '%s\n' "systemcheck: WARNING: kernel log read did not complete (read timeout or reader failure); the scan is incomplete and a critical kernel message may not have been checked." >> "${matched}"
    fi
 
    stcatn "${matched}" | br_add

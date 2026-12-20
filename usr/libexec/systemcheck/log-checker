@@ -93,12 +93,17 @@ read_journal_bounded() {
   ## source_config (30_default.conf) normally sets these; fall back to the same
   ## sane defaults so a direct call WITHOUT main/source_config (a unit test, or a
   ## host lacking the shipped conf) stays bounded and nounset-safe.
-  ## 10# forces base 10: a leading-zero config value (e.g. 010) would otherwise
-  ## octal-parse in '$(( max + 1 ))' below (010 -> 8) while 'head -n "${max}"' reads
-  ## it as decimal 10 -- the probe then reads FEWER lines than the emit, dropping a
-  ## record past the cap AND hiding the truncation (equal byte counts). 08/09 would
-  ## abort $(( )) outright. Matches check_warrant_canary.bsh's untrusted-value 10#.
-  local max=$(( 10#${systemcheck_journal_max_lines:-10000} ))
+  local max="${systemcheck_journal_max_lines:-10000}"
+  ## Config-supplied: validate strictly decimal BEFORE it reaches $(( )) or head.
+  ## A non-decimal value mis-evaluates in arithmetic -- '1-1' -> 0, silently
+  ## DISABLING the cap (unbounded read, no truncation flag), and '10#' coerces only
+  ## the leading literal. Reject it (fail closed; the caller WARNs) as the old
+  ## 'head -n' did. '10#' then parses a leading zero base 10 (010 -> 10, not octal
+  ## 8), matching 'head -n'; a bare 0 stays the documented unbounded escape hatch.
+  if [[ ! "${max}" =~ ^[0-9]+$ ]]; then
+    return 1
+  fi
+  max=$(( 10#${max} ))
   local t="${systemcheck_journal_read_timeout:-120}"
   local -a reader=( leaprun "${action}" )
   ## timeout can only wrap a real external command -- the privleap client is one.

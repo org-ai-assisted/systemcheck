@@ -47,14 +47,17 @@ which are important for security.
 
   * --allow-unconfined
 
-    Run even when the W^X/seccomp self-sandbox cannot be established (no per-user
-    systemd manager, e.g. as root, over ssh without a login session, or in a
-    minimal container). By default `systemcheck` refuses in that case rather than
-    run unconfined. The sandbox is defense-in-depth; `systemcheck` processes no
-    untrusted input, so running unconfined is a hardening regression, not a direct
-    exploit path. This affects ONLY the case where the sandbox cannot be
-    established; when confinement is possible it is still applied. To disable the
-    sandbox unconditionally, use `SYSTEMCHECK_CONFINE=0` (see ENVIRONMENT).
+    Run even when the W^X/seccomp self-sandbox cannot be set up because the
+    per-user systemd manager is unavailable (e.g. as root, over ssh without a
+    login session, or in a minimal container). By default `systemcheck` refuses
+    in that case rather than run unconfined. The sandbox is defense-in-depth;
+    `systemcheck` processes no untrusted input, so running unconfined is a
+    hardening regression, not a direct exploit path. This permits an unconfined
+    run ONLY for the unavailable-manager precondition; it does NOT cover a
+    failure to START the confined unit once the manager IS reachable -- such a
+    run exits with the `systemd-run` error status and performs no checks. When
+    confinement is possible it is still applied. To disable the sandbox
+    unconditionally, use `SYSTEMCHECK_CONFINE=0` (see ENVIRONMENT).
 
 ## ENVIRONMENT
 
@@ -62,8 +65,8 @@ which are important for security.
 
     Set to `0` to skip the W^X/seccomp self-sandbox entirely, even when
     confinement is possible. Broader than `--allow-unconfined`, which only permits
-    an unconfined run when the sandbox cannot be established. Unset or any other
-    value keeps confinement on.
+    an unconfined run when the per-user systemd manager is unavailable. Unset or
+    any other value keeps confinement on.
 
 ## EXIT CODES
 0 Success or canceled via GUI cancel button.

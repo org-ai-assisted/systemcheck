@@ -163,12 +163,14 @@ read_journal_bounded() {
   ## read the caller tolerates with '|| true'. EMIT it (capped, uncounted) through the
   ## scan path so it is reported; a cap-hit's BrokenPipeError never reaches here.
   if [ -s "${err_file}" ]; then
-    ## A final stdout line with NO trailing newline must not splice onto the first
-    ## stderr line: a spliced line could dodge an ignore-list entry, or match one and
-    ## suppress a genuine diagnostic. Add the boundary only when the buffer lacks it.
-    if [ -n "$(tail -c1 -- "${buffer}")" ]; then
-      printf '%s\n' ""
-    fi
+    ## Always start the emitted stderr on a fresh line: a final stdout line with NO
+    ## trailing newline must not splice onto the first stderr line (a spliced line
+    ## could dodge an ignore-list entry, or match one and suppress a genuine
+    ## diagnostic). The separator is UNCONDITIONAL because it must be binary-safe --
+    ## a NUL-terminated last line (kernel journals carry NUL) cannot be detected via
+    ## "$(tail -c1)" (command substitution drops NUL). A blank line between the two
+    ## streams is inert to the line-wise scan.
+    printf '%s\n' ""
     head -n "${max}" -- "${err_file}"
   fi
   ## 0 = a complete read; any other code is a genuine short read failure -> propagate

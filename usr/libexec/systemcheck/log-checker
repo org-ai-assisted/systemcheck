@@ -162,7 +162,15 @@ read_journal_bounded() {
   ## diagnostic -- a skipped/corrupt journal file that still exits 0, or an error on a
   ## read the caller tolerates with '|| true'. EMIT it (capped, uncounted) through the
   ## scan path so it is reported; a cap-hit's BrokenPipeError never reaches here.
-  head -n "${max}" -- "${err_file}"
+  if [ -s "${err_file}" ]; then
+    ## A final stdout line with NO trailing newline must not splice onto the first
+    ## stderr line: a spliced line could dodge an ignore-list entry, or match one and
+    ## suppress a genuine diagnostic. Add the boundary only when the buffer lacks it.
+    if [ -n "$(tail -c1 -- "${buffer}")" ]; then
+      printf '%s\n' ""
+    fi
+    head -n "${max}" -- "${err_file}"
+  fi
   ## 0 = a complete read; any other code is a genuine short read failure -> propagate
   ## (no false OK).
   return "${rc}"

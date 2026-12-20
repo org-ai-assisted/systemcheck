@@ -90,6 +90,11 @@ read_journal_bounded() {
   ## output LENGTH, not exit code: read ONE past the cap and byte-compare. The
   ## truncation it implies on the kernel scan is surfaced by check_critical_logs.
   local action="${1}" rc
+  ## Reset this GLOBAL on EVERY entry, before any 'return' below: it is set to 1
+  ## ONLY when the read is CUT OFF at the cap (further down). The last_boot callers
+  ## read it after a '|| true'-swallowed failure, so an unset (first call) or stale
+  ## (prior cap-hit) value would nounset-crash or false-flag truncation there.
+  journal_read_truncated=0
   ## source_config (30_default.conf) normally sets these; fall back to the same
   ## sane defaults so a direct call WITHOUT main/source_config (a unit test, or a
   ## host lacking the shipped conf) stays bounded and nounset-safe.
@@ -112,8 +117,6 @@ read_journal_bounded() {
   if [ "${t}" != '0' ] && [ "$(type -t leaprun)" = 'file' ]; then
     reader=( timeout --kill-after=10 "${t}" "${reader[@]}" )
   fi
-  ## Reset per call; set to 1 only when the read is CUT OFF at the cap (below).
-  journal_read_truncated=0
   if [ "${max}" = '0' ]; then
     ## Unbounded: no cap, so no BrokenPipeError noise -- merge stderr so a journalctl
     ## diagnostic (skipped/corrupt file) is still scanned.

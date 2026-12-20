@@ -173,7 +173,10 @@ ${canary_recommendation}</p>"
 
    ## 4 weeks = 2419200
    maximum_age=2419200
-   canary_expiration_unixtime=$(( canary_signature_unixtime_sanitized + maximum_age ))
+   ## 10# forces base 10: the canary file is untrusted (separate 'canary' user), and
+   ## a 10-digit value with a leading zero would otherwise parse as octal here --
+   ## aborting (digit >= 8) or silently miscomputing the expiry.
+   canary_expiration_unixtime=$(( 10#${canary_signature_unixtime_sanitized} + maximum_age ))
 
    canary_expiration_human_readable="$(date --utc --date "@${canary_expiration_unixtime}")"
 

@@ -181,7 +181,13 @@ read_journal_bounded() {
   ## noise -- DISCARD it (scanning it false-matches the error pattern every busy run).
   if [ "${total_bytes}" -gt "${emit_bytes}" ]; then
     journal_read_truncated=1
-    return 0
+    ## Return emit_rc, NOT a bare 0: a cap truncation whose emit ALSO failed (the +1-line
+    ## probe filled TMPDIR, so the capped emit hits ENOSPC and drops PRE-cap lines) must
+    ## still surface the short read -- else a this_boot kernel read leaves kernel_rc=0 and
+    ## service_scan_incomplete unset (a dropped critical line reported only as "raise the
+    ## cap"). emit_rc=0 on a normal truncation keeps the old return 0; last_boot preserves
+    ## the truncation signal regardless via journal_read_truncated (read unconditionally).
+    return "${emit_rc}"
   fi
   ## Timeout and truncation ruled out: a PURE stdout-emit failure is still a short read
   ## (the capped buffer did not fully reach the caller) -> surface it now, unmasked.

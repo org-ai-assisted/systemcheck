@@ -462,17 +462,34 @@ main() {
     ## hard-failure-detection entry there.
     check_critical_logs
   elif [ "${check_mode}" = 'get_failed_load_modules_list' ]; then
-    ## `|| rc=$?` on the PIPELINE (not a function body -- no errexit leak) so a sed/
-    ## sanitize-string failure surfaces as a non-zero main exit in EVERY invocation mode
-    ## (sourced, or on a caller's LHS of ||), matching the other dispatch branches.
-    ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
-      | sed -n "s/.*Failed to insert module '\(.*\)':.*/\1/p" \
-      | sanitize-string -- nolimit || rc="${?}"
+    ## Read in the MAIN shell, NOT a `( ... || true )` subshell: the subshell TRAPPED the
+    ## journal_read_truncated global and the `|| true` MASKED a hard read failure, so a
+    ## cap-truncated read fed a PARTIAL module list to preparation.bsh's tirdad-only
+    ## tolerance -- a non-tirdad systemd-modules-load failure beyond the cap was dropped,
+    ## wrongly ignoring the service (a false OK). An incomplete read (non-zero return OR
+    ## truncation) must FAIL so leaprun returns non-zero and the caller rejects the
+    ## tolerance (fail-safe; never feed it a partial list).
+    read_journal_bounded read-journalctl-logs-this-boot \
+      > "${TMPDIR}/journalctl_module_query.txt" || rc="${?}"
+    if [ "${journal_read_truncated}" = '1' ]; then rc=1; fi
+    if [ "${rc}" = '0' ]; then
+      ## `|| rc=$?` on the PIPELINE (not a function body -- no errexit leak) so a sed/
+      ## sanitize-string failure surfaces as a non-zero main exit in EVERY invocation mode.
+      sed -n "s/.*Failed to insert module '\(.*\)':.*/\1/p" \
+        -- "${TMPDIR}/journalctl_module_query.txt" \
+        | sanitize-string -- nolimit || rc="${?}"
+    fi
   elif [ "${check_mode}" = 'get_kernel_module_key_rejected_count' ]; then
-    ## A pipeline (not a function body), so `|| rc=$?` does NOT leak errexit-off into a
-    ## function; grep --count exits 1 on zero matches, preserved as the prior exit.
-    ( read_journal_bounded read-journalctl-logs-this-boot || true ) \
-      | grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected' || rc="${?}"
+    ## Same main-shell read + incomplete-read fail-safe as the module-list mode above:
+    ## a truncated read must not feed preparation.bsh a short rejected-module count.
+    read_journal_bounded read-journalctl-logs-this-boot \
+      > "${TMPDIR}/journalctl_module_query.txt" || rc="${?}"
+    if [ "${journal_read_truncated}" = '1' ]; then rc=1; fi
+    if [ "${rc}" = '0' ]; then
+      ## grep --count exits 1 on zero matches on a COMPLETE read, preserved as the exit.
+      grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected' \
+        -- "${TMPDIR}/journalctl_module_query.txt" || rc="${?}"
+    fi
   else
     printf '%s\n' "$0: ERROR: Unrecognized mode '${check_mode}' specified!" >&2
     rc=1

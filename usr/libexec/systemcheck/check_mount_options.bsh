@@ -20,13 +20,13 @@ check_mount_options() {
    ## Surface the EFFECTIVE remount-secure level (0-3; 3 = most restrictive): the
    ## level actually enforced at boot, so a 'noremountsecure' kernel-cmdline
    ## off-switch reads as level 0 even when a higher level is configured on disk
-   ## ('--get-level' would report the persistent drop-in level and hide that).
-   ## '--get-effective-level' is a read-only, unprivileged query. A level below 3
+   ## ('--print-config-level' would report the persistent drop-in level and hide that).
+   ## '--print-effective-level' is a read-only, unprivileged query. A level below 3
    ## is a deliberate admin choice, so interactively it is an orange informational
    ## notice, not a hard failure; under '--ci' it is a hard failure (non-zero exit)
    ## so a lowered level cannot ship unnoticed.
    level_status_text="Mount Options Hardening Level"
-   level="$(remount-secure --get-effective-level 2>/dev/null)" || level=""
+   level="$(remount-secure --print-effective-level 2>/dev/null)" || level=""
    case "${level}" in
    3)
       run_if_verbose emit_status_line info "${level_status_text}" "${link}" \
@@ -43,7 +43,7 @@ $(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
       ;;
    *)
       emit_status_line info "${level_status_text}" "${link}" orange "Indeterminate" \
-         "Could not read the level via <code>remount-secure --get-effective-level</code>."
+         "Could not read the level via <code>remount-secure --print-effective-level</code>."
       if [ "${ci:-false}" = "true" ]; then
          EXIT_CODE="1"
       fi

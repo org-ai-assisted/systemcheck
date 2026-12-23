@@ -91,16 +91,16 @@ whonix-workstation-baremetal-cli"
       return 0
    fi
 
-   local MSG="<p>${PROJECT_NAME} Meta Packages Test Result: No meta package is installed.<br />
-Did you accidentally uninstall it?<br />
-<br />
-Make sure any of the following meta packages is installed.<br />
-<br />
+   local MSG="<p>${PROJECT_NAME} Meta Packages Test Result: No meta package is installed.<br>
+Did you accidentally uninstall it?<br>
+<br>
+Make sure any of the following meta packages is installed.<br>
+<br>
 <code>${meta_package_wanted_list}</code>
-<br />
-<br />See also: ${see_also_link}
-<br />
-<br />${if_you_know_what_you_are_doing_msg}</p>"
+<br>
+<br>See also: ${see_also_link}
+<br>
+<br>${if_you_know_what_you_are_doing_msg}</p>"
 
    EXIT_CODE="1"
    ## TODO: Maybe this should be an error rather than a warning?
@@ -135,8 +135,8 @@ check_unwanted_packages() {
    see_also_link="<a href=${PROJECT_HOMEPAGE}/wiki/Debian_Packages>${PROJECT_HOMEPAGE}/wiki/Debian_Packages</a>"
 
    local packages_help_msg
-   packages_help_msg="<br/>1. Open a terminal. (${persistent_changes_start_menu_instructions_first_part} Terminal)
-<br/>2. Purge. <blockquote><code>sudo apt-get purge ${unwanted_packages_list}</code></blockquote>"
+   packages_help_msg="<br>1. Open a terminal. (${persistent_changes_start_menu_instructions_first_part} Terminal)
+<br>2. Purge. <blockquote><code>sudo apt-get purge ${unwanted_packages_list}</code></blockquote>"
 
    if [ "${qubes_detected}" = "true" ]; then
       if [ "${qubes_vm_persistence}" = "full" ]; then
@@ -145,18 +145,18 @@ check_unwanted_packages() {
          true
       else
          ## TemplateBasedVM
-         packages_help_msg="<br/>1. Open a terminal. (${persistent_changes_start_menu_instructions_first_part} Terminal)
-<br/>2. Purge. <blockquote><code>sudo apt-get purge ${unwanted_packages_list}</code></blockquote>
-<br/>3. Shutdown your TemplateVM. (dom0 - Qubes VM Manager - right click '<code>${qubes_base_template}</code>' - Shutdown VM)
-<br/>4. Shutdown and restart this TemplateBased <code>${qubes_vm_type}</code>. (dom0 - Qubes VM Manager - right click '<code>${qubes_name_of_vm}</code>' - Shutdown VM)"
+         packages_help_msg="<br>1. Open a terminal. (${persistent_changes_start_menu_instructions_first_part} Terminal)
+<br>2. Purge. <blockquote><code>sudo apt-get purge ${unwanted_packages_list}</code></blockquote>
+<br>3. Shutdown your TemplateVM. (dom0 - Qubes VM Manager - right click '<code>${qubes_base_template}</code>' - Shutdown VM)
+<br>4. Shutdown and restart this TemplateBased <code>${qubes_vm_type}</code>. (dom0 - Qubes VM Manager - right click '<code>${qubes_name_of_vm}</code>' - Shutdown VM)"
       fi
    fi
 
-   local MSG="<p>${PROJECT_NAME} Unwanted Packages Test Result: ${unwanted_packages_counter} unwanted package(s) installed. \
+   local MSG="<p>${PROJECT_NAME} Unwanted Packages Test Result: ${unwanted_packages_counter} unwanted package(s) installed: <code>${unwanted_packages_list% }</code>. \
 It is recommended that you remove them from ${update_where}.
 ${packages_help_msg}
-<br />See also: ${see_also_link}
-<br />${if_you_know_what_you_are_doing_msg}</p>"
+<br>See also: ${see_also_link}
+<br>${if_you_know_what_you_are_doing_msg}</p>"
    EXIT_CODE="1"
    ## TODO: Maybe this should be an error rather than a warning?
    emit_message warning "${MSG}"

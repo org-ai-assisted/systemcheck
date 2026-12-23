@@ -33,9 +33,9 @@ a non-zero exit code.</b> This is probably a network misconfiguration. See above
       local if_you_know_what_you_are_doing_msg
       if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
       emit_message error "<p>Check Hostname Result:
-<br/><b>Hostname settings different from ${PROJECT_NAME} defaults.</b> (See above.)
-<br />
-<br />${if_you_know_what_you_are_doing_msg}</p>"
+<br><b>Hostname settings different from ${PROJECT_NAME} defaults.</b> (See above.)
+<br>
+<br>${if_you_know_what_you_are_doing_msg}</p>"
       EXIT_CODE="1"
    fi
 }

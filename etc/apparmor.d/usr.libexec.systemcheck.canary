@@ -65,6 +65,7 @@ include <tunables/global>
   /{,usr/}bin/sed rix,
   /{,usr/}bin/cat rix,
   /{,usr/}bin/date rix,
+  /{,usr/}bin/get-kernel-param rix,
   /{,usr/}bin/grep rix,
   /{,usr/}bin/ls rix,
   /{,usr/}bin/mount rix,

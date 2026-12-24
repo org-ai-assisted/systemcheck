@@ -328,7 +328,6 @@ systemcheck_main() {
    [ -v systemcheck_journal_ignore_fixed_cli ] || systemcheck_journal_ignore_fixed_cli=""
    [ -v systemcheck_journal_ignore_match_cli ] || systemcheck_journal_ignore_match_cli=""
    [ -v systemcheck_journal_max_lines_cli ] || systemcheck_journal_max_lines_cli=""
-   [ -v systemcheck_boot_test ] || systemcheck_boot_test="false"
    ## Config (30_default.conf) normally sets these; default them so a run without
    ## the shipped conf (e.g. a test harness) still has the journal-read bound.
    [ -v systemcheck_journal_max_lines ] || systemcheck_journal_max_lines="10000"

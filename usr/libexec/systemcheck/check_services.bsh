@@ -303,11 +303,6 @@ check_journal() {
       emit_message warning "${MSG}"
    fi
 
-   ## Boot-test tolerance (non-root login only): appends the benign privleap
-   ## handshake artifact to systemcheck_journal_ignore_fixed_cli before it is
-   ## applied. No-op unless --boot-test was passed.
-   systemcheck_boot_test_journal_tolerance
-
    ## We intentionally do not filter the *_critical_output vars.
    log_output="$(apply_journal_ignore_cli "${log_output}")"
    last_boot_log_output="$(apply_journal_ignore_cli "${last_boot_log_output}")"

@@ -487,7 +487,11 @@ main() {
     if [ "${journal_read_truncated}" = '1' ]; then rc=1; fi
     if [ "${rc}" = '0' ]; then
       ## grep --count exits 1 on zero matches on a COMPLETE read, preserved as the exit.
-      grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected' \
+      ## The kernel words the rejection differently for an unsigned module and for one
+      ## signed with a key it does not have.
+      grep --count \
+        --regexp='kernel: Loading of unsigned module is rejected' \
+        --regexp='kernel: Loading of module with unavailable key is rejected' \
         -- "${TMPDIR}/journalctl_module_query.txt" || rc="${?}"
     fi
   else

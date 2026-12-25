@@ -57,7 +57,7 @@ $(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
    ## systemcheck's OWN mount namespace. A direct 'remount-secure --check' here reads
    ## findmnt in THAT namespace, so those three paths ALWAYS show 'noexec' and a REAL
    ## missing-noexec on them is MASKED -- a fabricated pass. The daemon runs the audit as
-   ## root in the initial namespace, seeing the real system mount table (same reason
+   ## root against the mount table of PID 1, the real system mount table (same reason
    ## privleapd-check-config and trusted-path-facts go through leaprun). The fixed privleap
    ## command runs with the daemon's clean env (no inherited NEWROOT, so the audit targets
    ## the live root) and no explicit level (audit against the configured level, so a

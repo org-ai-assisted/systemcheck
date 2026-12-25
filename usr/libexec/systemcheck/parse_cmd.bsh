@@ -10,166 +10,157 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 parse_cmd_options() {
-   ## If systemcheck is run without command line arguments,
-   ## $1 will not exist.
+  ## If systemcheck is run without command line arguments,
+  ## $1 will not exist.
 
-   ## defaults
-   ## adding --silent to curl to suppress output
-   CURL_VERBOSE="--silent"
-   [ -v ci ] || ci="false"
+  ## defaults
+  ## adding --silent to curl to suppress output
+  CURL_VERBOSE="--silent"
+  [ -v ci ] || ci="false"
 
-   ## Thanks to:
-   ## http://mywiki.wooledge.org/BashFAQ/035
+  ## Thanks to:
+  ## http://mywiki.wooledge.org/BashFAQ/035
 
-   ## A value-option supplied as the FINAL argument would underflow 'shift 2'
-   ## (bash shifts nothing and returns 1). errexit may be OFF in this sourced
-   ## fragment -- the parser is reachable on a condition LHS, which runs the
-   ## whole body with errexit disabled -- so the failed shift would not abort;
-   ## 'while :' would re-read the same $1 forever (hang / DoS). Guard every
-   ## 'shift 2' option: fail loud on a missing value instead of looping. Pass
-   ## "$@" so arity is read from the live positionals ($# < 2 == no value).
-   require_value() {
-      [ "$#" -ge 2 ] && return 0
-      printf '%s\n' "${SCRIPTNAME}: option '$1' requires a value." >&2
-      EXIT_CODE="1"
-      cleanup "1"
-      return 1
-   }
+  require_value() {
+    [ "$#" -ge 2 ] && return 0
+    printf '%s\n' "${SCRIPTNAME}: option '$1' requires a value." >&2
+    EXIT_CODE="1"
+    cleanup "1"
+    return 1
+  }
 
-   while :
-   do
-       case ${1:-} in
-           -h | --help | -\?)
-               help_cli
-               EXIT_CODE="0"
-               cleanup
-               return 0
-               ;;
-           -v | --verbose)
-               ## The main 'systemcheck' script ensures this is an integer
-               ## when we get here.
-               verbose="$(( ${verbose} + 1 ))"
-               shift
-               ;;
-           -e | --debug)
-               printf '%s\n' "${SCRIPTNAME} debug output..."
-               printf '%s\n' "Script running as $(whoami)"
-               set -x
-               CURL_VERBOSE=""
-               shift
-               ;;
-           -f | --function)
-               FUNCTION="${2:-}"
-               if [ "${FUNCTION}" = "" ]; then
-                  FUNCTION="none"
-                  shift
-               else
-                  shift 2
-               fi
-               ;;
-           --skip)
-               require_value "$@" || return 0
-               systemcheck_skip_functions_cli="${systemcheck_skip_functions_cli:-} ${2:-} "
-               shift 2
-               ;;
-           --ignore-failed-unit)
-               require_value "$@" || return 0
-               systemcheck_ignore_failed_units_cli="${systemcheck_ignore_failed_units_cli:-} ${2:-} "
-               shift 2
-               ;;
-           --journal-ignore-fixed)
-               require_value "$@" || return 0
-               systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}${2:-}"$'\n'
-               shift 2
-               ;;
-           --journal-ignore-match)
-               require_value "$@" || return 0
-               systemcheck_journal_ignore_match_cli="${systemcheck_journal_ignore_match_cli:-}${2:-}"$'\n'
-               shift 2
-               ;;
-           --boot-test)
-               ## Enable image boot-test tolerances (consumer: dm-smbios-reader-image-test).
-               ## Each tolerance is self-gated to the exact benign condition; see
-               ## systemcheck_boot_test_journal_tolerance (preparation.bsh).
-               systemcheck_boot_test="true"
-               shift
-               ;;
-           --journal-max-lines)
-               require_value "$@" || return 0
-               if ! is_whole_number "${2}"; then
-                  printf '%s\n' "${SCRIPTNAME}: option '--journal-max-lines' requires a whole number, got '${2}'." >&2
-                  EXIT_CODE="1"
-                  cleanup "1"
-                  return 1
-               fi
-               systemcheck_journal_max_lines_cli="${2}"
-               shift 2
-               ;;
-           --mode)
-               require_value "$@" || return 0
-               MODE="${2:-}"
-               shift 2
-               ;;
-           -m | --minimal)
-               MINIMAL="1"
-               shift
-               ;;
-           --pin-tpo-cert)
-               PIN_TPO_CERT="true"
-               shift
-               ;;
-           --no-pin-tpo-cert)
-               PIN_TPO_CERT="false"
-               shift
-               ;;
-           --no-del-tmp)
-               DEL_TMP="false"
-               shift
-               ;;
-           --gui)
-               GUI="true"
-               shift
-               ;;
-           --cli)
-               CLI="true"
-               shift
-               ;;
-           --show-ip)
-               show_ip="true"
-               shift
-               ;;
-           --leak-test | --leak-tests | --leaktest | --leaktests | --ip-test | --iptest | --ip-tests | --iptests)
-               leak_tests="true"
-               shift
-               ;;
-           --ci)
-               ci="true"
-               shift
-               ;;
-           --autostart)
-               systemcheck_autostart_mode="true"
-               shift
-               ;;
-           --dev)
-               dev_mode="true"
-               shift
-               ;;
-           --)
-               shift
-               break
-               ;;
-           -*)
-               printf '%s\n' "${SCRIPTNAME} unknown option: $1" >&2
-               EXIT_CODE="1"
-               cleanup "1"
-               return 0
-               ;;
-           *)
-               break
-               ;;
-       esac
-   done
+  ## Code duplication. Also in log-checker.
+  journal_max_lines_valid() {
+    is_whole_number_int64 "${1}" && [ "${1}" != '9223372036854775807' ]
+  }
 
-   ## If there are input files (for example) that follow the options, they
-   ## will remain in the "$@" positional parameters.
+  while :
+  do
+    case ${1:-} in
+      -h | --help | -\?)
+        help_cli
+        EXIT_CODE="0"
+        cleanup
+        return 0
+        ;;
+      -v | --verbose)
+        ## The main 'systemcheck' script ensures this is an integer
+        ## when we get here.
+        verbose="$(( ${verbose} + 1 ))"
+        shift
+        ;;
+      -e | --debug)
+        printf '%s\n' "${SCRIPTNAME} debug output..."
+        printf '%s\n' "Script running as $(whoami)"
+        set -x
+        CURL_VERBOSE=""
+        shift
+        ;;
+      -f | --function)
+        FUNCTION="${2:-}"
+        if [ "${FUNCTION}" = "" ]; then
+          FUNCTION="none"
+          shift
+        else
+          shift 2
+        fi
+        ;;
+      --skip)
+        require_value "$@" || return 0
+        systemcheck_skip_functions_cli="${systemcheck_skip_functions_cli:-} ${2:-} "
+        shift 2
+        ;;
+      --ignore-failed-unit)
+        require_value "$@" || return 0
+        systemcheck_ignore_failed_units_cli="${systemcheck_ignore_failed_units_cli:-} ${2:-} "
+        shift 2
+        ;;
+      --journal-ignore-fixed)
+        require_value "$@" || return 0
+        systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}${2:-}"$'\n'
+        shift 2
+        ;;
+      --journal-ignore-match)
+        require_value "$@" || return 0
+        systemcheck_journal_ignore_match_cli="${systemcheck_journal_ignore_match_cli:-}${2:-}"$'\n'
+        shift 2
+        ;;
+      --journal-max-lines)
+        require_value "$@" || return 0
+        if ! journal_max_lines_valid "${2}"; then
+          printf '%s\n' "${SCRIPTNAME}: option '--journal-max-lines' requires a whole number less than INT64_MAX, got '${2}'." >&2
+          EXIT_CODE="1"
+          cleanup "1"
+          return 1
+        fi
+        systemcheck_journal_max_lines_cli="${2}"
+        shift 2
+        ;;
+      --mode)
+        require_value "$@" || return 0
+        MODE="${2:-}"
+        shift 2
+        ;;
+      -m | --minimal)
+        MINIMAL="1"
+        shift
+        ;;
+      --pin-tpo-cert)
+        PIN_TPO_CERT="true"
+        shift
+        ;;
+      --no-pin-tpo-cert)
+        PIN_TPO_CERT="false"
+        shift
+        ;;
+      --no-del-tmp)
+        DEL_TMP="false"
+        shift
+        ;;
+      --gui)
+        GUI="true"
+        shift
+        ;;
+      --cli)
+        CLI="true"
+        shift
+        ;;
+      --show-ip)
+        show_ip="true"
+        shift
+        ;;
+      --leak-test | --leak-tests | --leaktest | --leaktests | --ip-test | --iptest | --ip-tests | --iptests)
+        leak_tests="true"
+        shift
+        ;;
+      --ci)
+        ci="true"
+        shift
+        ;;
+      --autostart)
+        systemcheck_autostart_mode="true"
+        shift
+        ;;
+      --dev)
+        dev_mode="true"
+        shift
+        ;;
+      --)
+        shift
+        break
+        ;;
+      -*)
+        printf '%s\n' "${SCRIPTNAME} unknown option: $1" >&2
+        EXIT_CODE="1"
+        cleanup "1"
+        return 0
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
+  ## If there are input files (for example) that follow the options, they
+  ## will remain in the "$@" positional parameters.
 }

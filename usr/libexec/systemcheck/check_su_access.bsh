@@ -6,7 +6,7 @@
 ## style-ok: no-strict
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
-## st_* globals are set by systemcheck_stat_trusted (preparation.bsh).
+## st_* globals are set by systemcheck_stat_critical.
 # shellcheck disable=SC2154
 
 check_su_access() {
@@ -15,10 +15,10 @@ check_su_access() {
   link_su="https://www.kicksecure.com/wiki/Dev/Strong_Linux_User_Account_Isolation#su_restrictions"
   status_text="su access check"
 
-  ## Ownership from the trusted (unconfined) facts: a direct stat under the
-  ## FS-confinement userns shows root-owned /usr/bin/su as nobody.
-  if systemcheck_stat_trusted /usr/bin/su \
-     && [ "${st_mode}" = '744' ] && [ "${st_uid}" = '0' ] && [ "${st_gid}" = '0' ]; then
+  if systemcheck_stat_critical /usr/bin/su \
+    && [ "${st_mode}" = '744' ] \
+    && [ "${st_uid}" = '0' ] \
+    && [ "${st_gid}" = '0' ]; then
     run_if_verbose emit_status_line info "${status_text}" "${link_su}" green "Locked down" "- only account <code>root</code> can use <code>su</code>."
     return 0
   fi

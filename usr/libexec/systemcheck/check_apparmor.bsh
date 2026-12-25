@@ -10,20 +10,20 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_apparmor() {
-   local output
-   LC_ALL=C output="$(/usr/bin/disallowed-test 2>&1)" || true
+  local output
+  LC_ALL=C output="$(/usr/bin/disallowed-test 2>&1)" || true
 
-   if printf '%s\n' "${output}" | grep --fixed-strings "/usr/bin/disallowed-test: Permission denied" &>/dev/null; then
-      local MSG="<p>AppArmor Check Result: ${status_ok}</p>"
-      run_if_verbose emit_message info "${MSG}"
-     return 0
-   fi
+  if printf '%s\n' "${output}" | grep --fixed-strings "/usr/bin/disallowed-test: Permission denied" &>/dev/null; then
+    local MSG="<p>AppArmor Check Result: ${status_ok}</p>"
+    run_if_verbose emit_message info "${MSG}"
+    return 0
+  fi
 
-   local MSG="<p>AppArmor Check Result: Failed.
+  local MSG="<p>AppArmor Check Result: Failed.
 <br>
 Debugging information:<br>
 output: <code>${output}</code></p>"
-   emit_message error "${MSG}"
-   EXIT_CODE="1"
-   cleanup "1"
+  emit_message error "${MSG}"
+  EXIT_CODE="1"
+  cleanup "1"
 }

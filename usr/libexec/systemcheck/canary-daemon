@@ -21,14 +21,14 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/systemd-notify.bsh
 "${systemd_notify[@]}" --pid="$$" --ready
 
 while true; do
-   printf '%s\n' "$0: INFO: start."
-   "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
+  printf '%s\n' "$0: INFO: start."
+  "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
 
-   /usr/libexec/systemcheck/canary
+  /usr/libexec/systemcheck/canary
 
-   "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
-   printf '%s\n' "$0: INFO: end."
+  "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
+  printf '%s\n' "$0: INFO: end."
 
-   ## 1 hour
-   light_sleep 3600
+  ## 1 hour
+  light_sleep 3600
 done

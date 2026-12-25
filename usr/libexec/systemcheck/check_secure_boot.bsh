@@ -17,140 +17,140 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/sbin/shim-signed-mok-setup
 systemcheck_autostart_functions+=" check_build_mok_keys "
 
 check_secure_boot() {
-   local mokutil_present mokutil_output link_sb mokutil_link_sb reason \
-      secure_boot_enabled_check_retcode
+  local mokutil_present mokutil_output link_sb mokutil_link_sb reason \
+    secure_boot_enabled_check_retcode
 
-   if [ "${silent}" -ge "4" ]; then
-      true "silent is ${silent}. Skipping ${FUNCNAME[0]}."
-      return 0
-   fi
+  if [ "${silent}" -ge "4" ]; then
+    true "silent is ${silent}. Skipping ${FUNCNAME[0]}."
+    return 0
+  fi
 
-   link_sb="https://www.kicksecure.com/wiki/Secure_Boot"
-   mokutil_link_sb="https://www.kicksecure.com/wiki/Debian#Install_mokutil"
+  link_sb="https://www.kicksecure.com/wiki/Secure_Boot"
+  mokutil_link_sb="https://www.kicksecure.com/wiki/Debian#Install_mokutil"
 
-   if [ "${qubes_detected}" = "true" ]; then
-      reason="\
+  if [ "${qubes_detected}" = "true" ]; then
+    reason="\
 - Reason: Qubes detected.
 - Known Qubes issue: <a href=\"https://github.com/QubesOS/qubes-issues/issues/5241\">https://github.com/QubesOS/qubes-issues/issues/5241</a>
 - No need to report this."
-   else
-      reason="\
+  else
+    reason="\
 - Reason: Not booted in EFI (UEFI) mode. Secure Boot is only available in EFI (UEFI) mode."
-   fi
+  fi
 
-   if ! [ -d /sys/firmware/efi ]; then
-      run_if_verbose emit_status_line info "Firmware" "${link_sb}" orange "BIOS, Secure Boot unavailable
+  if ! [ -d /sys/firmware/efi ]; then
+    run_if_verbose emit_status_line info "Firmware" "${link_sb}" orange "BIOS, Secure Boot unavailable
 
 ${reason}"
-      return 0
-   fi
+    return 0
+  fi
 
-   mokutil_present='y'
-   if ! has mokutil ; then
-      mokutil_present='n'
-   fi
+  mokutil_present='y'
+  if ! has mokutil ; then
+    mokutil_present='n'
+  fi
 
-   ## 'check_secure_boot_enabled' internally uses 'mokutil'.
-   secure_boot_enabled_check_retcode='0'
-   mokutil_output="$(check_secure_boot_enabled 2>&1)" || secure_boot_enabled_check_retcode="$?"
+  ## 'check_secure_boot_enabled' internally uses 'mokutil'.
+  secure_boot_enabled_check_retcode='0'
+  mokutil_output="$(check_secure_boot_enabled 2>&1)" || secure_boot_enabled_check_retcode="$?"
 
-   if [ "${secure_boot_enabled_check_retcode}" = '0' ]; then
-      ## Used by 'check_tirdad_module.bsh'.
-      secure_boot_status_enabled=true
-   elif [ "${secure_boot_enabled_check_retcode}" = '1' ]; then
-      secure_boot_status_enabled=false
-   else
-      ## Secure Boot state could not be determined. Default the shared flag
-      ## (consumed by check_tirdad_module.bsh) to false.
-      secure_boot_status_enabled=false
-      mokutil_output="$(sanitize-string -- 8192 "${mokutil_output}")"
-      run_if_verbose emit_message warning "Unable to detect Secure Boot status!
+  if [ "${secure_boot_enabled_check_retcode}" = '0' ]; then
+    ## Used by 'check_tirdad_module.bsh'.
+    secure_boot_status_enabled=true
+  elif [ "${secure_boot_enabled_check_retcode}" = '1' ]; then
+    secure_boot_status_enabled=false
+  else
+    ## Secure Boot state could not be determined. Default the shared flag
+    ## (consumed by check_tirdad_module.bsh) to false.
+    secure_boot_status_enabled=false
+    mokutil_output="$(sanitize-string -- 8192 "${mokutil_output}")"
+    run_if_verbose emit_message warning "Unable to detect Secure Boot status!
 
 Debugging information:
 mokutil_output: '${mokutil_output}'"
-   fi
+  fi
 
-   if [ "${secure_boot_status_enabled}" = 'true' ]; then
-      run_if_verbose emit_status_line info "Firmware" "${link_sb}" green "UEFI, Secure Boot enabled"
-   else
-      run_if_verbose emit_status_line info "Firmware" "${link_sb}" orange "UEFI, Secure Boot disabled"
-   fi
+  if [ "${secure_boot_status_enabled}" = 'true' ]; then
+    run_if_verbose emit_status_line info "Firmware" "${link_sb}" green "UEFI, Secure Boot enabled"
+  else
+    run_if_verbose emit_status_line info "Firmware" "${link_sb}" orange "UEFI, Secure Boot disabled"
+  fi
 
-   if [ "${mokutil_present}" = 'y' ]; then
-      run_if_verbose emit_status_line info "mokutil installed" "${mokutil_link_sb}" green "Yes"
-   else
-      run_if_verbose emit_status_line info "mokutil installed" "${mokutil_link_sb}" orange "No"
-   fi
+  if [ "${mokutil_present}" = 'y' ]; then
+    run_if_verbose emit_status_line info "mokutil installed" "${mokutil_link_sb}" green "Yes"
+  else
+    run_if_verbose emit_status_line info "mokutil installed" "${mokutil_link_sb}" orange "No"
+  fi
 
-   ## sets: 'dkms_mok_*' variables
-   dkms_mok_variables_set
+  ## sets: 'dkms_mok_*' variables
+  dkms_mok_variables_set
 
-   if [ -f "${dkms_mok_public_file}" ] \
-      && [ -f "${dkms_mok_private_file}" ]; then
-      run_if_verbose emit_status_line info "DKMS module signing keys present" "" green "Yes"
+  if [ -f "${dkms_mok_public_file}" ] \
+    && [ -f "${dkms_mok_private_file}" ]; then
+    run_if_verbose emit_status_line info "DKMS module signing keys present" "" green "Yes"
 
-      if [ "${secure_boot_status_enabled}" = 'true' ] \
-         && [ "${mokutil_present}" = 'y' ]; then
-         ## Confusingly, 'mokutil --test-key' returns 1 if the key is already
-         ## enrolled, and 0 if it is not.
-         if ! mokutil_output="$(leaprun mokutil-test-key 2>&1)"; then
-            if [ "${mokutil_output}" = '/var/lib/dkms/mok.pub is already enrolled' ]; then
-               run_if_verbose emit_status_line info "DKMS module signing keys enrolled in firmware" "" green "Yes"
-            else
-               mokutil_output="$(sanitize-string -- 8192 "${mokutil_output}")"
-               run_if_verbose emit_status_line info "DKMS module signing keys enrolled in firmware" "" orange "Unknown" "
+    if [ "${secure_boot_status_enabled}" = 'true' ] \
+      && [ "${mokutil_present}" = 'y' ]; then
+      ## Confusingly, 'mokutil --test-key' returns 1 if the key is already
+      ## enrolled, and 0 if it is not.
+      if ! mokutil_output="$(leaprun mokutil-test-key 2>&1)"; then
+        if [ "${mokutil_output}" = '/var/lib/dkms/mok.pub is already enrolled' ]; then
+          run_if_verbose emit_status_line info "DKMS module signing keys enrolled in firmware" "" green "Yes"
+        else
+          mokutil_output="$(sanitize-string -- 8192 "${mokutil_output}")"
+          run_if_verbose emit_status_line info "DKMS module signing keys enrolled in firmware" "" orange "Unknown" "
 
 Debugging information:
 mokutil output: '${mokutil_output}'"
-            fi
-         else
-            run_if_verbose emit_status_line info "DKMS module signing keys enrolled in firmware" "" orange "No"
-         fi
-      fi
-   else
-      run_if_verbose emit_status_line info "DKMS module signing keys present" "" orange "No"
-   fi
-
-   if [ -f "${shim_mok_public_file}" ] && [ -f "${shim_mok_private_file}" ]; then
-      if [ -L "${shim_mok_public_file}" ] \
-         && [ -L "${shim_mok_private_file}" ] \
-         && [ "$(readlink "${shim_mok_public_file}")" = "${dkms_mok_public_file}" ] \
-         && [ "$(readlink "${shim_mok_private_file}")" = "${dkms_mok_private_file}" ]; then
-         run_if_verbose emit_status_line info "Shim module signing keys" "" green "Set up"
+        fi
       else
-         run_if_verbose emit_status_line info "Shim module signing keys" "" orange "Not symlinked to DKMS keys"
+        run_if_verbose emit_status_line info "DKMS module signing keys enrolled in firmware" "" orange "No"
       fi
-   else
-      run_if_verbose emit_status_line info "Shim module signing keys" "" orange "Absent"
-   fi
+    fi
+  else
+    run_if_verbose emit_status_line info "DKMS module signing keys present" "" orange "No"
+  fi
+
+  if [ -f "${shim_mok_public_file}" ] && [ -f "${shim_mok_private_file}" ]; then
+    if [ -L "${shim_mok_public_file}" ] \
+      && [ -L "${shim_mok_private_file}" ] \
+      && [ "$(readlink "${shim_mok_public_file}")" = "${dkms_mok_public_file}" ] \
+      && [ "$(readlink "${shim_mok_private_file}")" = "${dkms_mok_private_file}" ]; then
+      run_if_verbose emit_status_line info "Shim module signing keys" "" green "Set up"
+    else
+      run_if_verbose emit_status_line info "Shim module signing keys" "" orange "Not symlinked to DKMS keys"
+    fi
+  else
+    run_if_verbose emit_status_line info "Shim module signing keys" "" orange "Absent"
+  fi
 }
 
 check_build_mok_keys() {
-   local MSG secure_boot_enabled_check_retcode check_image_builtin_mok_retcode
+  local MSG secure_boot_enabled_check_retcode check_image_builtin_mok_retcode
 
-   check_image_builtin_mok_retcode='0'
-   leaprun check-image-builtin-mok || check_image_builtin_mok_retcode="$?"
+  check_image_builtin_mok_retcode='0'
+  leaprun check-image-builtin-mok || check_image_builtin_mok_retcode="$?"
 
-   if [ "${check_image_builtin_mok_retcode}" = '0' ]; then
-      return 0
-   elif [ "${check_image_builtin_mok_retcode}" = '1' ]; then
-      MSG="<p>systemcheck has detected that a Machine Owner Key (MOK) embedded in the installation image is present on the disk. It can be automatically deleted, but has not been yet. Most likely this means that you did not upgrade <code>legacy-dist</code>, or did not reboot after upgrading it. Run a full system update and reboot to fix this.</p>"
-      emit_message warning "${MSG}"
-      return 0
-   fi
+  if [ "${check_image_builtin_mok_retcode}" = '0' ]; then
+    return 0
+  elif [ "${check_image_builtin_mok_retcode}" = '1' ]; then
+    MSG="<p>systemcheck has detected that a Machine Owner Key (MOK) embedded in the installation image is present on the disk. It can be automatically deleted, but has not been yet. Most likely this means that you did not upgrade <code>legacy-dist</code>, or did not reboot after upgrading it. Run a full system update and reboot to fix this.</p>"
+    emit_message warning "${MSG}"
+    return 0
+  fi
 
-   ## Exit code was 2 or higher, show the warning about user intervention
-   ## being required.
+  ## Exit code was 2 or higher, show the warning about user intervention
+  ## being required.
 
-   secure_boot_enabled_check_retcode='0'
-   check_secure_boot_enabled >/dev/null 2>&1 || secure_boot_enabled_check_retcode="$?"
-   if [ "${secure_boot_enabled_check_retcode}" = '0' ]; then
-      MSG="<p>systemcheck has detected that a Machine Owner Key (MOK) embedded in the installation image is likely enrolled in the firmware. Secure Boot is enabled, but this may allow an attacker with physical or root account access to bypass it. Fixing this requires user intervention.<br>"
-   else
-      MSG="<p>systemcheck has detected that a Machine Owner Key (MOK) embedded in the installation image is likely enrolled in the firmware. Secure Boot is not enabled, but this may allow an attacker with physical or root account access to bypass Secure Boot if it is enabled in the future. Fixing this requires user intervention.<br>"
-   fi
+  secure_boot_enabled_check_retcode='0'
+  check_secure_boot_enabled >/dev/null 2>&1 || secure_boot_enabled_check_retcode="$?"
+  if [ "${secure_boot_enabled_check_retcode}" = '0' ]; then
+    MSG="<p>systemcheck has detected that a Machine Owner Key (MOK) embedded in the installation image is likely enrolled in the firmware. Secure Boot is enabled, but this may allow an attacker with physical or root account access to bypass it. Fixing this requires user intervention.<br>"
+  else
+    MSG="<p>systemcheck has detected that a Machine Owner Key (MOK) embedded in the installation image is likely enrolled in the firmware. Secure Boot is not enabled, but this may allow an attacker with physical or root account access to bypass Secure Boot if it is enabled in the future. Fixing this requires user intervention.<br>"
+  fi
 
-   MSG+="<br>
+  MSG+="<br>
 To remove the problematic MOK:</p>
 <ul>"
 
@@ -170,24 +170,24 @@ To remove the problematic MOK:</p>
 For more information, see <a href=\"https://kicksecure.com/wiki/Secure_Boot#Regnerate_MOK_Keys\">https://kicksecure.com/wiki/Secure_Boot#Regnerate_MOK_Keys</a>.<br>
 <br>
 Note that this message is not an indicator of compromise. See <a href=\"https://kicksecure.com/wiki/Malware_and_Firmware_Trojans#Valid_Compromise_Indicators_versus_Invalid_Compromise_Indicators\">https://kicksecure.com/wiki/Malware_and_Firmware_Trojans#Valid_Compromise_Indicators_versus_Invalid_Compromise_Indicators</a>."
-   ${output_x} "${output_opts[@]}" --messagex --typex "warning" --message "${MSG}"
+  ${output_x} "${output_opts[@]}" --messagex --typex "warning" --message "${MSG}"
 
-   if [ "${secure_boot_enabled_check_retcode}" = '0' ]; then
-      MSG="
+  if [ "${secure_boot_enabled_check_retcode}" = '0' ]; then
+    MSG="
 systemcheck has detected that a Machine Owner Key (MOK) embedded in the
 installation image is likely enrolled in the firmware. Secure Boot is enabled,
 but this may allow an attacker with physical or root account access to bypass
 it. Fixing this requires user intervention."
-   else
-      MSG="
+  else
+    MSG="
 systemcheck has detected that a Machine Owner Key (MOK) embedded in the
 installation image is likely enrolled in the firmware. Secure Boot is not
 enabled, but this may allow an attacker with physical or root account access
 to bypass Secure Boot if it is enabled in the future. Fixing this requires
 user intervention."
-   fi
+  fi
 
-   MSG+="
+  MSG+="
 
 To remove the problematic MOK:"
   if [ "${user_sysmaint_split_installed}" = 'true' ]; then

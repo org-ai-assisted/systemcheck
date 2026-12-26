@@ -37,6 +37,20 @@ check_spectre_meltdown() {
    if [ "${spectre_meltdown_checker_exit_code}" = "0" ]; then
       local MSG="<p>Spectre Meltdown Test Result: not vulnerable, ${status_ok}</p>"
       run_if_verbose emit_message info "${MSG}"
+   elif [ ! "${spectre_meltdown_checker_exit_code}" = "2" ]; then
+      ## 3: unknown, 255: error. 124 and 137: timeout.
+      local MSG="<p>Spectre Meltdown Test Result: could not be determined.<br>
+<br>
+Technical information:<br>
+<code>spectre-meltdown-checker --paranoid</code><br>
+exited with code <code>${spectre_meltdown_checker_exit_code}</code>.<br>
+<br>
+Recommendation:<br>
+See <a href=${PROJECT_HOMEPAGE}/wiki/Spectre_Meltdown>${PROJECT_HOMEPAGE}/wiki/Spectre_Meltdown</a>.<br>
+<br>
+${if_you_know_what_you_are_doing_msg}</p>"
+      emit_message warning "${MSG}"
+      EXIT_CODE="1"
    else
       local MSG="<p>Spectre Meltdown Test Result: Vulnerable.<br>
 <br>

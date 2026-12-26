@@ -41,9 +41,10 @@ check_operating_system() {
    ## setsid:
    ## https://stackoverflow.com/questions/48029094/sudo-ignores-sigterm-sent-from-same-script
    if [ "${verbose}" -ge "1" ]; then
-      leaprun apt-get-update &
+      ## Process substitution instead of a pipe: '$!' has to be leaprun's PID.
+      leaprun apt-get-update > >(stcat) 2> >(stcat >&2) &
    else
-      leaprun apt-get-update >/dev/null &
+      leaprun apt-get-update >/dev/null 2> >(stcat >&2) &
    fi
 
    apt_get_update_pid="$!"

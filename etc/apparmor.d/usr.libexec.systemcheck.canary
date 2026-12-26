@@ -30,8 +30,6 @@ include <tunables/global>
   /etc/systemcheck.d/** r,
   /etc/safe-rm.conf r,
   /etc/ssl/certs/ca-certificates.crt r,
-  /etc/whonix.d/ r,
-  /etc/whonix.d/** r,
   /run/sdwdate/success r,
   /run/desktop-config-dist/livecheck-lsblk r,
   /run/systemd/container r,
@@ -50,8 +48,6 @@ include <tunables/global>
   /usr/libexec/helper-scripts/settings_echo rix,
   /usr/local/etc/systemcheck.d/ r,
   /usr/local/etc/systemcheck.d/** r,
-  /usr/local/etc/whonix.d/ r,
-  /usr/local/etc/whonix.d/** r,
   /usr/share/keyrings/derivative.asc r,
   ## sqv (run rix under this profile) reads its crypto policy here by default; the /etc
   ## entry is normally a symlink into /usr/share, so allow both (read-only). A missing

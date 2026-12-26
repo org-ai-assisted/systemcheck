@@ -130,6 +130,8 @@ include <tunables/global>
   /etc/sudoers.d/* r,
   /etc/systemcheck.d/ r,
   /etc/systemcheck.d/* r,
+  /usr/local/etc/systemcheck.d/ r,
+  /usr/local/etc/systemcheck.d/* r,
   /etc/timezone r,
   /etc/tor/** r,
   /etc/torrc.d/ r,

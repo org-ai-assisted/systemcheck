@@ -343,7 +343,7 @@ check_service_logs() {
 }
 
 check_critical_logs() {
-   local check_boot hard_critical log_file matched kernel_rc=0 kernel_incomplete=0
+   local check_boot hard_critical log_file matched kernel_rc=0
 
    ## GLOBAL, for the same reason as service_scan_incomplete.
    critical_scan_incomplete=0
@@ -356,7 +356,6 @@ check_critical_logs() {
       ## NO absent-logs tolerance for the running system: ANY failed read is incomplete.
       read_journal_bounded read-journalctl-kernel-logs-this-boot > "${log_file}" || kernel_rc="${?}"
       if [ "${kernel_rc}" != '0' ]; then
-         kernel_incomplete=1
          critical_scan_incomplete=1
       fi
    elif [ "${check_boot}" = 'last_boot' ]; then
@@ -364,7 +363,7 @@ check_critical_logs() {
       read_journal_bounded read-journalctl-kernel-logs-last-boot > "${log_file}" || kernel_rc="${?}"
       case "${kernel_rc}" in
          124|137)
-            kernel_incomplete=1
+            critical_scan_incomplete=1
             ;;
       esac
    else
@@ -380,14 +379,15 @@ check_critical_logs() {
    ## unlikely to be ones an attacker can influence.
    { grep --text --ignore-case --extended-regexp -- "${hard_critical}" "${log_file}" || true; } | sort --unique | sanitize-string --no-block -- nolimit > "${matched}"
 
+   if [ "${critical_scan_incomplete}" = '1' ]; then
+      printf '%s\n' "systemcheck: WARNING: kernel log read did not complete (read timeout or reader failure); the scan is incomplete and a critical kernel message may not have been checked." >> "${matched}"
+   fi
+
    ## Surface a read CUT OFF at the cap (not merely exactly max lines), so a critical
    ## message past the cap is not silently reported as a clean scan.
    if [ "${journal_read_truncated}" = '1' ]; then
       printf '%s\n' "systemcheck: WARNING: kernel log scan truncated at the systemcheck_journal_max_lines cap; a critical kernel message after that point was not checked. Raise systemcheck_journal_max_lines to scan further." >> "${matched}"
-   fi
-
-   if [ "${kernel_incomplete}" = '1' ]; then
-      printf '%s\n' "systemcheck: WARNING: kernel log read did not complete (read timeout or reader failure); the scan is incomplete and a critical kernel message may not have been checked." >> "${matched}"
+      critical_scan_incomplete=1
    fi
 
    stcatn "${matched}" | br_add

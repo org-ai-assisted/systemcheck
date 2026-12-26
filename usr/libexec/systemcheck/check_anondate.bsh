@@ -11,9 +11,16 @@
 
 ## Used by check_tor_bootstrap and check_anondate_show and check_anondate_show.
 check_anondate_do() {
-   local type tor_consensus_status current_time_in_valid_range
-   local tor_consensus_valid_after tor_consensus_valid_until tor_consensus_middle_range
-   local tor_cert_lifetime_output tor_cert_lifetime_valid tor_cert_valid_after
+   ## The leaprun-result locals are set only inside the 'consensus != none' / cert blocks
+   ## but read unconditionally afterwards (the suggested-date selection reads
+   ## tor_consensus_middle_range and tor_cert_valid_after even when consensus is 'none'):
+   ## baseline empty so a none-consensus run does not abort under nounset.
+   local type tor_consensus_status current_time_in_valid_range=""
+   local tor_consensus_valid_after="" tor_consensus_valid_until="" tor_consensus_middle_range=""
+   ## Also set only inside the 'consensus != none' block (the permission leaprun reads) but
+   ## expanded unconditionally by the verbose debug block below -- baseline for the same reason.
+   local tor_consensus_user_permission="" tor_consensus_group_permission=""
+   local tor_cert_lifetime_output tor_cert_lifetime_valid tor_cert_valid_after=""
    local current_time_in_utc current_time_short current_time_torish
    local permission_expected
 
@@ -78,10 +85,12 @@ check_anondate_do() {
    if tor_cert_lifetime_output="$(leaprun anondate-tor-cert-lifetime-valid)" ; then
       tor_cert_lifetime_valid=true
       tor_cert_valid_after="$(leaprun anondate-tor-cert-valid-after)" || true
+      tor_cert_valid_after="$(sanitize-string -- 255 "${tor_cert_valid_after}")"
       type=warning
    else
       tor_cert_lifetime_valid=false
    fi
+   tor_cert_lifetime_output="$(printf '%s\n' "${tor_cert_lifetime_output}" | sanitize-string --no-block -- nolimit)"
 
    current_time_in_utc="$(date -u)"
    current_time_short="$(date -u '+%d/%m/%Y %H:%M:%S')"
@@ -100,13 +109,13 @@ check_anondate_do() {
       if [ ! "${tor_consensus_user_permission}" = "${permission_expected}" ] || [ ! "${tor_consensus_group_permission}" = "${permission_expected}" ]; then
 
          local MSG="<p>Tor Folder Test Result: faulty permissions.
-   <br/>
-   <br/>user : <code>${tor_consensus_user_permission}</code> (expected: <code>${permission_expected}</code>)
-   <br/>group: <code>${tor_consensus_group_permission}</code> (expected: <code>${permission_expected}</code>)
-   <br/>
-   <br/>To fix this.
-   <br/>1. Open a terminal. (${start_menu_instructions_system_first_part} Terminal)
-   <br/>2. Run. <blockquote><code>sudo chown --recursive ${permission_expected}:${permission_expected} /var/lib/tor</code></blockquote></p>"
+   <br>
+   <br>user : <code>${tor_consensus_user_permission}</code> (expected: <code>${permission_expected}</code>)
+   <br>group: <code>${tor_consensus_group_permission}</code> (expected: <code>${permission_expected}</code>)
+   <br>
+   <br>To fix this.
+   <br>1. Open a terminal. (${start_menu_instructions_system_first_part} Terminal)
+   <br>2. Run. <blockquote><code>sudo chown --recursive ${permission_expected}:${permission_expected} /var/lib/tor</code></blockquote></p>"
 
          emit_message error "${MSG}"
          EXIT_CODE="1"
@@ -127,31 +136,31 @@ check_anondate_do() {
    fi
 
    if [ "${verbose}" -ge "1" ]; then
-      anondate_debugging_information="<p>${FUNCNAME[0]} Debugging information:<br />
-<br />
-tor_consensus_status       : <code>${tor_consensus_status}</code><br />
-current_time_in_valid_range: <code>${current_time_in_valid_range}</code><br />
-<br />
-current_time_torish        : <code>${current_time_torish}</code><br />
-tor_consensus_valid_after  : <code>${tor_consensus_valid_after}</code><br />
-tor_consensus_valid_until  : <code>${tor_consensus_valid_until}</code><br />
-tor_consensus_middle_range : <code>${tor_consensus_middle_range}</code><br />
-<br />
-tor_cert_lifetime_output   : <code>${tor_cert_lifetime_output}</code><br />
-tor_cert_lifetime_valid    : <code>${tor_cert_lifetime_valid}</code><br />
-tor_cert_valid_after       : <code>${tor_cert_valid_after}</code><br />
-<br />
-tor_consensus_user_permission : <code>${tor_consensus_user_permission}</code><br />
-tor_consensus_group_permission: <code>${tor_consensus_group_permission}</code><br /></p>"
+      anondate_debugging_information="<p>${FUNCNAME[0]} Debugging information:<br>
+<br>
+tor_consensus_status       : <code>${tor_consensus_status}</code><br>
+current_time_in_valid_range: <code>${current_time_in_valid_range}</code><br>
+<br>
+current_time_torish        : <code>${current_time_torish}</code><br>
+tor_consensus_valid_after  : <code>${tor_consensus_valid_after}</code><br>
+tor_consensus_valid_until  : <code>${tor_consensus_valid_until}</code><br>
+tor_consensus_middle_range : <code>${tor_consensus_middle_range}</code><br>
+<br>
+tor_cert_lifetime_output   : <code>${tor_cert_lifetime_output}</code><br>
+tor_cert_lifetime_valid    : <code>${tor_cert_lifetime_valid}</code><br>
+tor_cert_valid_after       : <code>${tor_cert_valid_after}</code><br>
+<br>
+tor_consensus_user_permission : <code>${tor_consensus_user_permission}</code><br>
+tor_consensus_group_permission: <code>${tor_consensus_group_permission}</code><br></p>"
    fi
 
-   anondate_issue="<br/>- Tor needs a reasonable correct time to be able to connect."
+   anondate_issue="<br>- Tor needs a reasonable correct time to be able to connect."
 
    anondate_recommendation="<p>Please check, that the time inside this virtual machine (<code>${current_time_short}</code>) is correct. (A clock that
 is slow or fast up to 30 minutes is okay.) If the time is incorrect, please manually fix it.
-<br/>
-<br/>1. Open a terminal. (${start_menu_instructions_system_first_part} Terminal)
-<br/>2. Use the manual clock setting tool. <blockquote><code>sudo --set-home clock-random-manual-gui</code></blockquote></p>"
+<br>
+<br>1. Open a terminal. (${start_menu_instructions_system_first_part} Terminal)
+<br>2. Use the manual clock setting tool. <blockquote><code>sudo --set-home clock-random-manual-gui</code></blockquote></p>"
 }
 
 check_anondate_show() {

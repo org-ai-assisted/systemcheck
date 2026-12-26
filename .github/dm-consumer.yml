@@ -18,6 +18,13 @@
 ## run locally / in the sandbox, which carries the coverage.
 dist-ai-tests:
   helper-scripts: true
+  ## security-misc: test_pam_namespace_config_drift reads its
+  ## 30_security-misc.conf to confirm check_pam_namespace tracks the shipped
+  ## per-user polyinstantiation set. security-misc is a separate repo, so the
+  ## drift guard cannot resolve the config in a component CI otherwise; this
+  ## checks it out (ci-config runtime clone, SECURITY_MISC_REPO). Absent, the
+  ## test FATALs fail-closed -- never a silent pass.
+  security-misc: true
   ## systemcheck-tests-bwrap: the bwrap-isolated scenario cases, split into
   ## their own sub-suite. Unrunnable here (see above) -- a CI-infra limit, not a
   ## code gap -- so ONLY that sub-suite is authorized to skip; it surfaces as an

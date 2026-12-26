@@ -4,13 +4,13 @@
 # Copyright (C) 2015 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 # See the file COPYING for copying conditions.
 
-## Test script:
-# !/bin/bash
-# Test.
-# timeout --kill-after 1 1 cat /dev/random
-# timeout --kill-after 1 1 cat /dev/random >&2
-# echo abcdefghij
-# exit 0
+## Fetches the warrant canary and verifies it with a DETACHED OpenPGP signature
+## via sqv (sequoia-sqv).
+##   GET <base>/canary.txt?virtualizer=<virt>  -> /var/lib/canary/canary.txt
+##   GET <base>/canary.txt.asc                 -> /var/lib/canary/canary.txt.asc
+##   sqv --keyring=/usr/share/keyrings/derivative.asc \
+##       --signature-file=/var/lib/canary/canary.txt.asc /var/lib/canary/canary.txt
+## Only the cryptographically VERIFIED canary.txt is parsed for the freshness unixtime.
 
 import sys
 sys.dont_write_bytecode = True
@@ -18,10 +18,9 @@ sys.dont_write_bytecode = True
 import os, time, socks, requests
 import signal
 import re
-import shlex
 import traceback
 import subprocess
-from subprocess import Popen, PIPE
+from subprocess import PIPE
 from subprocess import check_output
 
 
@@ -30,20 +29,46 @@ os.environ['TZ'] = 'UTC'
 time.tzset()
 
 
-signify_process = None
+sqv_process = None
 
 
 def canary_download_signal_handler(sig, frame):
     print("canary_download_signal_handler")
-    if signify_process is not None:
+    if sqv_process is not None:
         try:
-            signify_process.kill()
-            signify_process.wait(timeout=2)
+            sqv_process.kill()
+            sqv_process.wait(timeout=2)
         except Exception:
             error_message = traceback.format_exc()
-            msg = "canary signify-openbsd unknown error. Traceback:\n" + error_message
+            msg = "canary sqv unknown error. Traceback:\n" + error_message
             print(msg, file=sys.stderr)
     sys.exit(128 + sig)
+
+
+def fetch(url, proxies, dest):
+    try:
+        data = requests.get(url, proxies=proxies)
+    except Exception as e:
+        print('connect error: {}'.format(e), file=sys.stderr)
+        sys.exit(5)
+
+    data_content_length = len(data.content)
+    print("data_content_length: " + str(data_content_length))
+    if data_content_length > 10000:
+        msg = "data_content_length too large: " + str(data_content_length)
+        print(msg, file=sys.stderr)
+        sys.exit(9)
+
+    ## Write raw bytes first; verification (not content) is the trust gate.
+    with open(dest, "wb") as file_object:
+        file_object.write(data.content)
+
+    if not data.status_code == 200:
+        msg = "invalid data.status_code for " + url + ": " + str(data.status_code)
+        print(msg, file=sys.stderr)
+        sys.exit(10)
+
+    return data.content
 
 
 def main():
@@ -52,7 +77,11 @@ def main():
 
     url = sys.argv[1]
 
-    socket_ip ="127.0.0.1"
+    ## The detached signature is fetched from the SAME canary.txt path with the
+    ## query string dropped, plus a .asc suffix: <base>/canary.txt.asc.
+    asc_url = url.split('?', 1)[0] + '.asc'
+
+    socket_ip = "127.0.0.1"
 
     settings_path = '/usr/libexec/helper-scripts/settings_echo'
     if (os.path.exists('/usr/share/whonix') and
@@ -62,11 +91,11 @@ def main():
             b'GATEWAY_IP="(.*)"',
             proxy_settings).group(1).decode()
 
-    socket_port="9050"
+    socket_port = "9050"
     if os.path.exists("/usr/share/anon-gw-base-files/gateway"):
-        socket_port="9114"
+        socket_port = "9114"
     if os.path.exists("/usr/share/anon-ws-base-files/workstation"):
-        socket_port="9114"
+        socket_port = "9114"
 
     proxy = 'socks5h://' + socket_ip + ':' + socket_port
 
@@ -76,78 +105,52 @@ def main():
     }
 
     print("url: " + url)
+    print("asc_url: " + asc_url)
     print("proxy: " + proxy)
 
-    try:
-        data = requests.get(url, proxies=proxies)
-        #username = ""
-        #password = ""
-        #data = requests.get(url, proxies=proxies, auth=(username, password))
-
-    except Exception as e:
-        print('connect error: {}'.format(e) , file=sys.stderr)
-        sys.exit(5)
-
-    data_content_length = len(data.content)
-    ## example data_content_length:
-    ## 3515
-    print("data_content_length: " + str(data_content_length))
-    if data_content_length > 10000:
-        msg = "data_content_length too large: " + str(data_content_length)
-        print(msg, file=sys.stderr)
-        sys.exit(9)
-
-    # header = data.headers
-    # print("header:")
-    # print(str(header))
-
-    url_body = data.content
-    url_body = url_body.decode("UTF-8")
-
-    canary_txt_embed_sig = "/var/lib/canary/canary.txt.embed.sig"
-    canary_unembed = "/var/lib/canary/canary-unembed.txt"
+    canary_txt = "/var/lib/canary/canary.txt"
+    canary_txt_asc = "/var/lib/canary/canary.txt.asc"
     canary_unixtime = "/var/lib/canary/canary-unixtime.txt"
-    signify_openbsd_public_key = "/usr/share/keyrings/derivative.pub"
+    keyring = "/usr/share/keyrings/derivative.asc"
     timeout_seconds = 5
 
-    file_object = open(canary_txt_embed_sig, "w")
-    file_object.write(url_body)
-    #file_object.write("extraneous content test")
-    file_object.close()
+    ## Fetch the message and the detached signature.
+    message_body = fetch(url, proxies, canary_txt)
+    fetch(asc_url, proxies, canary_txt_asc)
 
-    if not data.status_code == 200:
-        msg = "invalid data.status_code: " + str(data.status_code)
-        print(msg, file=sys.stderr)
-        sys.exit(10)
-
-    if not re.search('proof of freshness', url_body, re.IGNORECASE):
-        msg = "/var/lib/canary/canary.txt.embed.sig does not contain 'proof of freshness'"
+    ## Cheap pre-check on the raw message; the cryptographic gate is sqv below.
+    try:
+        message_text = message_body.decode("UTF-8")
+    except Exception:
+        print("canary.txt is not valid UTF-8", file=sys.stderr)
+        sys.exit(11)
+    if not re.search('proof of freshness', message_text, re.IGNORECASE):
+        msg = canary_txt + " does not contain 'proof of freshness'"
         print(msg, file=sys.stderr)
         sys.exit(11)
 
-    signify_openbsd_cmd = "signify-openbsd -V -e -p " + signify_openbsd_public_key + " -x " + canary_txt_embed_sig + " -m " + canary_unembed
-    print(signify_openbsd_cmd)
+    ## Verify the detached pair. sqv is detached-only; the modern CLI REQUIRES the
+    ## flag form (the deprecated 3-positional `sqv <kr> <sig> <file>` is rejected).
+    sqv_cmd = [
+        "sqv",
+        "--keyring=" + keyring,
+        "--signature-file=" + canary_txt_asc,
+        canary_txt,
+    ]
+    print(" ".join(sqv_cmd))
 
-    # Avoid Popen shell=True.
-    signify_openbsd_cmd = shlex.split(signify_openbsd_cmd)
-
-    global signify_process
-
-    signify_process = subprocess.Popen(
-        signify_openbsd_cmd,
-        stdout=PIPE,
-        stderr=PIPE
-    )
+    global sqv_process
+    sqv_process = subprocess.Popen(sqv_cmd, stdout=PIPE, stderr=PIPE)
 
     try:
-        stdout, stderr = signify_process.communicate(timeout=timeout_seconds)
+        stdout, stderr = sqv_process.communicate(timeout=timeout_seconds)
     except Exception:
         error_message = traceback.format_exc()
-        msg = "canary signify-openbsd unknown error. Traceback:\n" + error_message
+        msg = "canary sqv unknown error. Traceback:\n" + error_message
         print(msg, file=sys.stderr)
         try:
-            signify_process.kill()
-            signify_process.wait(timeout=2)
+            sqv_process.kill()
+            sqv_process.wait(timeout=2)
         except Exception:
             pass
         sys.exit(6)
@@ -157,19 +160,18 @@ def main():
     print("stdout:", str(stdout), file=sys.stderr)
     print("stderr:", str(stderr), file=sys.stderr)
 
-    if signify_process.returncode != 0:
-        msg = "Could not verify canary using signify-openbsd."
+    if sqv_process.returncode != 0:
+        msg = "Could not verify canary using sqv."
         print(msg, file=sys.stderr)
         sys.exit(8)
 
-    signify_process = None
+    sqv_process = None
 
-    with open(canary_unembed, 'r') as f:
+    ## Parse the freshness unixtime ONLY from the now-verified canary.txt.
+    with open(canary_txt, 'r') as f:
         last_line = f.readlines()[-1]
 
-    unixtime_maybe = last_line
-    ## Remove new line at the end.
-    unixtime_maybe = unixtime_maybe.strip()
+    unixtime_maybe = last_line.strip()
 
     unixtime_string_length_is = len(unixtime_maybe)
     unixtime_string_length_max = 10
@@ -180,16 +182,15 @@ def main():
 
     try:
         unixtime_digit = int(unixtime_maybe)
-    except ValueError as e:
+    except ValueError:
         print('unixtime_digit conversion failed!', file=sys.stderr)
         sys.exit(3)
 
     unixtime_str = str(unixtime_digit)
     print("unixtime: " + unixtime_str)
 
-    file_object = open(canary_unixtime, "w")
-    file_object.write(unixtime_str)
-    file_object.close()
+    with open(canary_unixtime, "w") as file_object:
+        file_object.write(unixtime_str)
 
 
 if __name__ == "__main__":

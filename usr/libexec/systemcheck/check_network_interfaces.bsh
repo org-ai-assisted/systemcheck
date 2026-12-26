@@ -35,18 +35,18 @@ check_network_interfaces() {
 
       systemcheck_external_network_found=false
       local MSG="\
-<p>Network Interfaces Check Result: No external network interface found.<br />
-<br />
-Recommendation:<br />
-https://www.kicksecure.com/wiki/Troubleshooting<br />
-<br />
-Debugging information:<br />
-Command<br />
-<code>ip -o addr show scope global</code><br />
-did not show any output<br />
-<br />
+<p>Network Interfaces Check Result: No external network interface found.<br>
+<br>
+Recommendation:<br>
+https://www.kicksecure.com/wiki/Troubleshooting<br>
+<br>
+Debugging information:<br>
+Command<br>
+<code>ip -o addr show scope global</code><br>
+did not show any output<br>
+<br>
 If this error happens only during upgrading or is transient this error can be safely ignored.
-<br />
+<br>
 ${if_you_know_what_you_are_doing_msg}</p>"
       emit_message warning "${MSG}"
       EXIT_CODE="1"
@@ -57,7 +57,12 @@ ${if_you_know_what_you_are_doing_msg}</p>"
 
    ## {{{ Whonix
 
-   local failed eth0_failed eth1_failed
+   ## Init the per-interface fail flags + the qubes note: set only in their own branch,
+   ## but read unconditionally below (eth0_failed at the eth0 block, eth1_failed + the note
+   ## at the eth1 block) -- an unset read aborts under nounset (e.g. gateway eth1-down with
+   ## eth0 up leaves eth0_failed unset at its test; a non-Qubes eth1-down leaves the note
+   ## unset). Baseline matches the pre-nounset unset read.
+   local failed eth0_failed="false" eth1_failed="false" qubes_extra_message=""
 
    failed=false
    if ! leaprun eth0-carrier &>/dev/null ; then
@@ -83,19 +88,19 @@ ${if_you_know_what_you_are_doing_msg}</p>"
       systemcheck_external_network_found=false
       local remediation
       remediation="$(remediation_instructions "systemctl restart networking")"
-      local MSG="<p>Network Interfaces Check Result: network interface <code>eth0</code> not up!<br />
-<br />
+      local MSG="<p>Network Interfaces Check Result: network interface <code>eth0</code> not up!<br>
+<br>
 Recommendation: try to manually start ${PROJECT_NAME} networking.
-<br />${remediation}
-<br />Or reboot.<br />
-<br />
-Debugging information:<br />
-Command<br />
-<code>cat /sys/class/net/eth0/carrier</code><br />
-failed.<br />
-<br />
+<br>${remediation}
+<br>Or reboot.<br>
+<br>
+Debugging information:<br>
+Command<br>
+<code>cat /sys/class/net/eth0/carrier</code><br>
+failed.<br>
+<br>
 If this error happens only during upgrading or is transient this error can be safely ignored.
-<br />
+<br>
 ${if_you_know_what_you_are_doing_msg}</p>"
       emit_message warning "${MSG}"
       EXIT_CODE="1"
@@ -104,7 +109,7 @@ ${if_you_know_what_you_are_doing_msg}</p>"
 
    if [ "${eth1_failed}" = "true" ]; then
       if [ "${qubes_detected}" = "true" ]; then
-         local qubes_extra_message="This might happen because you did not check mark the 'provides network' box for this VM?"
+         qubes_extra_message="This might happen because you did not check mark the 'provides network' box for this VM?"
       fi
 
       local MSG="<p>Network Interfaces Check Result: network interface <code>eth1</code> not up!

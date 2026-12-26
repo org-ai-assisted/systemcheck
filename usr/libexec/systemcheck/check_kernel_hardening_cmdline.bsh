@@ -65,7 +65,10 @@ check_kernel_hardening_cmdline() {
       return 0
    fi
 
-   local kernel_cmdline
+   ## Set only when /proc/cmdline exists, but read unconditionally just below -- a missing
+   ## /proc/cmdline would leave it unset and abort under nounset. Empty matches the
+   ## pre-nounset unset read and is handled by the -z branch.
+   local kernel_cmdline=""
    if [ -f /proc/cmdline ]; then
       kernel_cmdline="$(cat -- /proc/cmdline 2>/dev/null)" || true
    fi

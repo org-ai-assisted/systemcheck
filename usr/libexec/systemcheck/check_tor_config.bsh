@@ -53,15 +53,15 @@ check_tor_config() {
       if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
       remediation="$(remediation_instructions "systemctl restart tor@default")"
       local MSG="<p>Tor Config Check Result:
-<br/><b>Your Tor config file contains at least one error.</b></p>
+<br><b>Your Tor config file contains at least one error.</b></p>
 
 <p>(Tor exit code: ${tor_verify_config_exit_code})</p>
 
 <p><u><b>Tor concise reports (below warns and errors must be fixed before you can use Tor)</b></u>:
-<br/><code>${tor_verify_config_output_concise}</code></p>
+<br><code>${tor_verify_config_output_concise}</code></p>
 
 <p><u>Tor full reports</u>:
-<br/><code>${tor_verify_config_output}</code></p>
+<br><code>${tor_verify_config_output}</code></p>
 
 Try to look at this report yourself by running.
 
@@ -72,18 +72,18 @@ ${start_menu_instructions_system_first_part} Terminal
 <p>To try to fix this, please open your Tor config file.
 
 <blockquote>    ${start_menu_instructions_system_first_part} Torrc</blockquote>
-    <br/>or in Terminal: <code>sudo nano /usr/local/etc/torrc.d/50_user.conf</code></p>
+    <br>or in Terminal: <code>sudo nano /usr/local/etc/torrc.d/50_user.conf</code></p>
 
 <p>Please restart Tor after fixing this error.
 
 <blockquote>    ${start_menu_instructions_system_first_part} Restart Tor</blockquote>
-<br/>Or alternatively:
-<br/>${remediation}</p>
+<br>Or alternatively:
+<br>${remediation}</p>
 
 <p>Restart <code>systemcheck</code> after fixing this error.
 
 <blockquote>    ${start_menu_instructions_system_first_part} System Check</blockquote>
-    <br/>or in Terminal: <code>systemcheck</code></p>
+    <br>or in Terminal: <code>systemcheck</code></p>
 
 <p>${if_you_know_what_you_are_doing_msg}</p>"
       emit_message error "${MSG}"

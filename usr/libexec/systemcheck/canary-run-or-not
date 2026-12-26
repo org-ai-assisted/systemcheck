@@ -8,19 +8,20 @@
 ## canary_run is read by the sourcing script.
 # shellcheck disable=SC2034
 
-canary_config_folders=(/etc/systemcheck.d /usr/local/etc/systemcheck.d /usr/local/etc/whonix.d /etc/whonix.d)
+canary_config_folders=(/etc/systemcheck.d /usr/local/etc/systemcheck.d)
 
-if grep -r '^whonixcheck_skip_functions+=" download_whonix_news "' -- "${canary_config_folders[@]}" >/dev/null 2>&1 ; then
+## Default: run the canary unless a setting below disables it. '[ -v ]'
+## (not a bare assignment) so a caller's deliberate preset is preserved.
+[ -v canary_run ] || canary_run=true
+
+## '--quiet' because grep otherwise fails if one folder is missing, even when the
+## other one has a match.
+if grep --quiet --recursive '^systemcheck_skip_functions+=" download_whonix_news "' -- "${canary_config_folders[@]}" 2>/dev/null ; then
     true "INFO: Legacy disabled in settings. Doing nothing. Exiting."
     canary_run=false
 fi
 
-if grep -r '^systemcheck_skip_functions+=" download_whonix_news "' -- "${canary_config_folders[@]}" >/dev/null 2>&1 ; then
-    true "INFO: Legacy disabled in settings. Doing nothing. Exiting."
-    canary_run=false
-fi
-
-if grep -r 'canary=false' -- "${canary_config_folders[@]}" >/dev/null 2>&1 ; then
+if grep --quiet --recursive '^[[:space:]]*canary=false' -- "${canary_config_folders[@]}" 2>/dev/null ; then
     true "INFO: Disabled in settings. Doing nothing. Exiting."
     canary_run=false
 fi

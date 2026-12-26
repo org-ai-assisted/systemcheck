@@ -273,28 +273,20 @@ check_journal() {
    local log_output last_boot_log_output critical_output \
       last_boot_critical_output MSG
 
-   ## NOTE: The order of the next for lines of code MUST be preserved.
-   ##
-   ## 'log-checker check_critical_logs' filters log lines from a file written
-   ## by a prior 'log-checker check_service_logs' call. Therefore to get
-   ## critical logs from this boot, we must check critical logs after getting
-   ## logs for the current boot. To get critical logs from the last boot, we
-   ## must check critical logs after getting logs for the last boot.
-
    ## Log output from log-checker has already been suitably sanitized.
    local journal_read_rc=0 journal_read_err="" journal_err_file
    journal_err_file="$(mktemp)"
    log_output="$(journal_leaprun log-checker-check_service_logs_this_boot 2>"${journal_err_file}")" || journal_read_rc="${?}"
-   critical_output="$(journal_leaprun log-checker-check_critical_logs 2>>"${journal_err_file}")" || journal_read_rc="${?}"
+   critical_output="$(journal_leaprun log-checker-check_critical_logs_this_boot 2>>"${journal_err_file}")" || journal_read_rc="${?}"
    last_boot_log_output="$(journal_leaprun log-checker-check_service_logs_last_boot 2>>"${journal_err_file}")" || journal_read_rc="${?}"
-   last_boot_critical_output="$(journal_leaprun log-checker-check_critical_logs 2>>"${journal_err_file}")" || journal_read_rc="${?}"
+   last_boot_critical_output="$(journal_leaprun log-checker-check_critical_logs_last_boot 2>>"${journal_err_file}")" || journal_read_rc="${?}"
    journal_read_err="$(cat -- "${journal_err_file}" 2>/dev/null)"
    safe-rm --force -- "${journal_err_file}"
 
    if [ "${journal_read_rc}" -ne "0" ]; then
       ## A non-zero log-checker read is EITHER a privleapd connection failure (broken
       ## privleapd = tools break; a login-less run must create the socket first) OR an
-      ## INCOMPLETE service scan that log-checker flags non-zero (a head-cap truncation
+      ## INCOMPLETE scan that log-checker flags non-zero (a head-cap truncation
       ## or a read timeout). Both mean the scan may have MISSED real errors, so this is
       ## surfaced at EVERY verbosity and sets a non-zero exit -- the matched-service output
       ## alone is shown only at verbose>=1, so an incomplete scan must NOT rely on it.

@@ -40,19 +40,19 @@ check_operating_system() {
    ## /usr/libexec/helper-scripts/apt-get-update is timeout protected.
    ## setsid:
    ## https://stackoverflow.com/questions/48029094/sudo-ignores-sigterm-sent-from-same-script
-   ## A file instead of a pipe: '$!' has to be leaprun's PID.
-   local apt_get_update_output_file
-   apt_get_update_output_file="${TEMP_DIR}/apt_get_update_output"
-   if [ "${verbose}" -ge "1" ]; then
-      leaprun apt-get-update >"${apt_get_update_output_file}" 2>&1 &
-   else
-      leaprun apt-get-update >/dev/null 2>"${apt_get_update_output_file}" &
-   fi
+   ## Files instead of pipes: '$!' has to be leaprun's PID.
+   local apt_get_update_stdout_file apt_get_update_stderr_file
+   apt_get_update_stdout_file="${TEMP_DIR}/apt_get_update_stdout"
+   apt_get_update_stderr_file="${TEMP_DIR}/apt_get_update_stderr"
+   leaprun apt-get-update >"${apt_get_update_stdout_file}" 2>"${apt_get_update_stderr_file}" &
 
    apt_get_update_pid="$!"
    wait "${apt_get_update_pid}" || { apt_get_exit_code="$?" ; true; };
    unset apt_get_update_pid
-   NO_COLOR=1 stcat <"${apt_get_update_output_file}" >&2 || true
+   if [ "${verbose}" -ge "1" ]; then
+      NO_COLOR=1 stcat <"${apt_get_update_stdout_file}" || true
+   fi
+   NO_COLOR=1 stcat <"${apt_get_update_stderr_file}" >&2 || true
 
    if [ "${qubes_detected}" = "true" ]; then
       if [ "${qubes_vm_persistence}" = "full" ]; then

@@ -21,7 +21,7 @@ if grep --quiet --recursive '^systemcheck_skip_functions+=" download_whonix_news
     canary_run=false
 fi
 
-if grep --quiet --recursive 'canary=false' -- "${canary_config_folders[@]}" 2>/dev/null ; then
+if grep --quiet --recursive '^[[:space:]]*canary=false' -- "${canary_config_folders[@]}" 2>/dev/null ; then
     true "INFO: Disabled in settings. Doing nothing. Exiting."
     canary_run=false
 fi

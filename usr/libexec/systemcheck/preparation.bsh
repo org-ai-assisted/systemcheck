@@ -585,7 +585,7 @@ get_local_derivative_version() {
       derivative_build_version="There is no derivative Build Version File. (Code: 4) Please report this bug!"
    else
       if [ -f "${build_version_file}" ]; then
-         derivative_build_version="$(cat "${build_version_file}")"
+         derivative_build_version="$(sanitize-string -- 255 < "${build_version_file}")"
          derivative_build_version_detection_success="true"
       fi
    fi
@@ -597,7 +597,7 @@ get_local_derivative_version() {
    fi
 
    if test -f "/etc/${PROJECT_NAME_LOWERCASE}_version" ; then
-      derivative_major_release_version="$(cat "/etc/${PROJECT_NAME_LOWERCASE}_version")" || true
+      derivative_major_release_version="$(sanitize-string -- 255 < "/etc/${PROJECT_NAME_LOWERCASE}_version")" || true
    fi
 }
 

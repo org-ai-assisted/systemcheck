@@ -25,7 +25,7 @@ check_apt_repository() {
          local derivative_info_line
          derivative_info_line="$(grep '^Suites:' /etc/apt/sources.list.d/derivative.sources)"
          derivative_info_line="$(head -n1 <<< "${derivative_info_line}")"
-         derivative_codename="$(cut -d' ' -f2 <<< "${derivative_info_line}")"
+         derivative_codename="$(cut -d' ' -f2 <<< "${derivative_info_line}" | sanitize-string -- 255)"
       else
          derivative_codename="No"
 

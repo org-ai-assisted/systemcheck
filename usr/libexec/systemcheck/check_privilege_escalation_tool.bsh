@@ -150,6 +150,7 @@ check_privilege_escalation_run() {
    privilege_escalation_tool_exit_code=0
    privilege_escalation_tool_output="$(${privilege_escalation_tool_command} 2>&1)" \
       || { privilege_escalation_tool_exit_code="$?" ; true; }
+   privilege_escalation_tool_output="$(printf '%s\n' "${privilege_escalation_tool_output}" | sanitize-string --no-block -- nolimit)"
 }
 
 check_privilege_escalation_tool_ok() {

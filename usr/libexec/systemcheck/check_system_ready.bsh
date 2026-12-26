@@ -67,6 +67,7 @@ check_system_ready_shared() {
 
       if [ "${i}" -ge "${max}" ]; then
          EXIT_CODE="1"
+         result="$(printf '%s\n' "${result}" | sanitize-string --no-block -- nolimit)"
          ## No need to list the offending units here, check_services.bsh does
          ## that already.
          local MSG="<p>System ready check (${type}) Result: Failed.

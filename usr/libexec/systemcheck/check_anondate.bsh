@@ -85,10 +85,12 @@ check_anondate_do() {
    if tor_cert_lifetime_output="$(leaprun anondate-tor-cert-lifetime-valid)" ; then
       tor_cert_lifetime_valid=true
       tor_cert_valid_after="$(leaprun anondate-tor-cert-valid-after)" || true
+      tor_cert_valid_after="$(sanitize-string -- 255 "${tor_cert_valid_after}")"
       type=warning
    else
       tor_cert_lifetime_valid=false
    fi
+   tor_cert_lifetime_output="$(printf '%s\n' "${tor_cert_lifetime_output}" | sanitize-string --no-block -- nolimit)"
 
    current_time_in_utc="$(date -u)"
    current_time_short="$(date -u '+%d/%m/%Y %H:%M:%S')"

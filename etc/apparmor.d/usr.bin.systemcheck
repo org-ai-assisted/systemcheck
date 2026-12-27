@@ -266,6 +266,7 @@ include <tunables/global>
   /var/log/tor/log r,
   /{,usr/}bin/man Px,
   /{,usr/}bin/accountctl rix,
+  /{,usr/}bin/append rix,
   /{,usr/}bin/apt-get rix,
   /{,usr/}bin/awk rix,
   /{,usr/}bin/basename rix,
@@ -401,7 +402,7 @@ include <tunables/global>
 
   @{HOME}/ r,
   @{HOME}/.config/safe-rm r,
-  @{HOME}/.msgcollector rwk,
+  @{HOME}/.msgcollector/ rwk,
   @{HOME}/.msgcollector/** rwk,
   @{HOME}/.sudo_as_admin_successful rw,
   @{HOME}/tor-browser_en-US/Docs/sources/versions r,

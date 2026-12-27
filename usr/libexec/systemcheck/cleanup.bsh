@@ -176,6 +176,19 @@ trap_sigusr2() {
 
 trap "trap_sigusr2" SIGUSR2 ## msgcollector, yad cancel button
 
+trap_sigpipe() {
+   ## The reader of stdout is gone ('systemcheck | head'). Nobody is left to
+   ## print to; stderr often shares the pipe ('2>&1 | head'). A GUI report still
+   ## gets finished by ex_funct.
+   trap - SIGPIPE
+   exec >/dev/null 2>&1
+   SIGNAL_TYPE="SIGPIPE"
+   EXIT_CODE="141"
+   ex_funct
+}
+
+trap "trap_sigpipe" SIGPIPE
+
 cleanup() {
    true "${FUNCNAME[0]}..."
 

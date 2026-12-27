@@ -31,7 +31,7 @@ check_tor_socks_or_trans_port() {
    ## Do not test for stream isolation if Tor detection failed.
    ## This variable may be set to 1, during the first run of this function.
    if [ "${NOT_USING_TOR}" = "1" ]; then
-      local MSG="<p><b>${test_name}: Not testing Tor's <code>TransPort</code>, because Tor could not be detected previously.</b></p>"
+      local MSG="<p><b>$1: Not testing Tor's <code>TransPort</code>, because Tor could not be detected previously.</b></p>"
       ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}"
       return 0
    fi

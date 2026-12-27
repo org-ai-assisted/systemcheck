@@ -180,14 +180,17 @@ trap_sigpipe() {
    ## The reader of stdout is gone ('systemcheck | head'). Nobody is left to
    ## print to; stderr often shares the pipe ('2>&1 | head'). A GUI report still
    ## gets finished by ex_funct.
-   trap - SIGPIPE
    exec >/dev/null 2>&1
    SIGNAL_TYPE="SIGPIPE"
    EXIT_CODE="141"
    ex_funct
 }
 
-trap "trap_sigpipe" SIGPIPE
+## Ignore further SIGPIPE before anything else, with stderr away from the pipe:
+## under 'set -x' (--debug) tracing the handler itself raises SIGPIPE again, and
+## bash recurses until it crashes.
+## style-ok: R-051 -- a named handler is traced before its body can run.
+trap '{ trap "" SIGPIPE; } 2>/dev/null; trap_sigpipe' SIGPIPE
 
 cleanup() {
    true "${FUNCNAME[0]}..."

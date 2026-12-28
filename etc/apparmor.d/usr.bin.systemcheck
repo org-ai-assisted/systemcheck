@@ -139,8 +139,6 @@ include <tunables/global>
   /lib/*-linux-gnu/** mr,
   /lib/*/security/** mr,
   /lib/security/* mr,
-  /run/*/[0-9]*/msgcollector/ rwk,
-  /run/*/[0-9]*/msgcollector/** rwk,
   owner /run/user/*/ r,
   owner /run/user/*/flocker-temp-folder/ rw,
   owner /run/user/*/flocker-temp-folder/* rwk,

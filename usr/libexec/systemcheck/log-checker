@@ -249,19 +249,22 @@ check_service_logs() {
   sanitize-string --no-block -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" | tee -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" >/dev/null
   mv -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" "${TMPDIR}/journalctl_match_filtered.txt"
 
-  stcatn "${TMPDIR}/journalctl_match_filtered.txt" | sort --unique | br_add
-  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt"
+  if [ "${service_truncated}" = 'true' ] || [ "${read_incomplete}" = 'true' ]; then
+    service_scan_incomplete='true'
+  fi
 
-  ## Have to do this after printing journal logs or the warning will get lost
+  sort --unique --output="${TMPDIR}/journalctl_match_filtered.txt" -- "${TMPDIR}/journalctl_match_filtered.txt"
+  ## Have to do this after sorting journal logs or the warning will get lost
   ## somewhere in the middle of the log output itself.
   if [ "${service_truncated}" = 'true' ]; then
-    service_scan_incomplete='true'
-    printf '%s\n' "systemcheck: WARNING: service journal scan truncated. Raise systemcheck_journal_max_lines to scan further."
+    printf '%s\n' "systemcheck: WARNING: service journal scan truncated. Raise systemcheck_journal_max_lines to scan further." | tee --append -- "${TMPDIR}/journalctl_match_filtered.txt" >/dev/null
   fi
   if [ "${read_incomplete}" = 'true' ]; then
-    service_scan_incomplete='true'
-    printf '%s\n' "systemcheck: WARNING: the service journal read did not complete. The scan is incomplete and may have missed errors."
+    printf '%s\n' "systemcheck: WARNING: the service journal read did not complete. The scan is incomplete and may have missed errors." | tee --append -- "${TMPDIR}/journalctl_match_filtered.txt" >/dev/null
   fi
+
+  stcatn "${TMPDIR}/journalctl_match_filtered.txt" | br_add
+  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt"
 }
 
 check_critical_logs() {
@@ -305,17 +308,17 @@ check_critical_logs() {
   ## unlikely to be ones an attacker can influence.
   { grep --text --ignore-case --extended-regexp -- "${hard_critical}" "${log_file}" || true; } | sort --unique | sanitize-string --no-block -- nolimit | tee -- "${matched}" >/dev/null
 
-  stcatn "${matched}" | br_add
-
   if [ "${kernel_truncated}" = 'true' ]; then
     critical_scan_incomplete='true'
-    printf '%s\n' "systemcheck: WARNING: kernel log scan truncated. Raise systemcheck_journal_max_lines to scan further."
+    printf '%s\n' "systemcheck: WARNING: kernel log scan truncated. Raise systemcheck_journal_max_lines to scan further." | tee --append -- "${matched}" >/dev/null
   fi
 
   if [ "${read_incomplete}" = 'true' ]; then
     critical_scan_incomplete='true'
-    printf '%s\n' "systemcheck: WARNING: kernel log read did not complete. The scan is incomplete and a critical kernel message may not have been checked."
+    printf '%s\n' "systemcheck: WARNING: kernel log read did not complete. The scan is incomplete and a critical kernel message may not have been checked." | tee --append -- "${matched}" >/dev/null
   fi
+
+  stcatn "${matched}" | br_add
 
   safe-rm --force -- "${log_file}" "${matched}"
 }

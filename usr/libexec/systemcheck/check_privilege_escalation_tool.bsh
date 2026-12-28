@@ -85,7 +85,7 @@ check_privilege_escalation_tool_present() {
   local tool_label tool_path
   tool_label="$1"
   tool_path="$2"
-  if [ -f "${tool_path}" ]; then
+  if [ -e "${tool_path}" ]; then
     return 0
   fi
   if [ -L "${tool_path}" ]; then

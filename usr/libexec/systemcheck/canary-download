@@ -78,9 +78,12 @@ def main():
     if (os.path.exists('/usr/share/whonix') and
             os.access(settings_path, os.X_OK)):
         proxy_settings = subprocess.check_output(settings_path)
-        socket_ip = re.search(
-            b'GATEWAY_IP="(.*)"',
-            proxy_settings).group(1).decode()
+        gateway_ip_match = re.search(b'GATEWAY_IP="(.*)"', proxy_settings)
+        if gateway_ip_match is None:
+            print(f"no GATEWAY_IP in the output of {settings_path}",
+                  file=sys.stderr)
+            sys.exit(12)
+        socket_ip = gateway_ip_match.group(1).decode()
 
     socket_port = "9050"
     if os.path.exists("/usr/share/anon-gw-base-files/gateway"):
@@ -144,10 +147,8 @@ def main():
             pass
         sys.exit(6)
 
-    stdout = stdout.decode("UTF-8").strip()
-    stderr = stderr.decode("UTF-8").strip()
-    print("stdout:", str(stdout), file=sys.stderr)
-    print("stderr:", str(stderr), file=sys.stderr)
+    print("stdout:", stdout.decode("UTF-8").strip(), file=sys.stderr)
+    print("stderr:", stderr.decode("UTF-8").strip(), file=sys.stderr)
 
     if sqv_process.returncode != 0:
         msg = "Could not verify canary using sqv."

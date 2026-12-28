@@ -10,7 +10,7 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 help_cli() {
-   printf '%s\n' "${SCRIPTNAME} by ${PROJECT_NAME}
+  printf '%s\n' "${SCRIPTNAME} by ${PROJECT_NAME}
 ${PROJECT_HOMEPAGE}
 
 See:

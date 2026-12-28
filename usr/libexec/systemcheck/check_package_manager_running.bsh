@@ -10,48 +10,46 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_package_manager_running() {
-   local MSG waited
-   ## Wait for a running apt/dpkg to finish, but never block the whole run
-   ## forever if a lock is held. Package operations can legitimately be long, so
-   ## the cap is generous and overridable via systemcheck_package_manager_wait_max.
-   is_whole_number "${systemcheck_package_manager_wait_max:-}" || systemcheck_package_manager_wait_max=''
-   default_if_empty systemcheck_package_manager_wait_max "1200"
-   waited="0"
-   ## Set to 1 once the wait loop opens a progress bar; default so the checks
-   ## below read it safely when no package manager was running.
-   systemcheck_package_manager_waiting="0"
-   while ! check_package_manager_running_helper; do
-      if [ "${waited}" -ge "${systemcheck_package_manager_wait_max}" ]; then
-         if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
-            ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-         fi
-         MSG="<p>Check Package Manager Running Result: a package manager (apt/dpkg) is still running after ${systemcheck_package_manager_wait_max} seconds; continuing without waiting further.</p>"
-         emit_message warning "${MSG}"
-         return 0
+  local MSG waited
+  ## Wait for a running apt/dpkg to finish, but never block the whole run
+  ## forever if a lock is held. Package operations can legitimately be long, so
+  ## the cap is generous and overridable via systemcheck_package_manager_wait_max.
+  is_whole_number "${systemcheck_package_manager_wait_max:-}" || systemcheck_package_manager_wait_max=''
+  default_if_empty systemcheck_package_manager_wait_max "1200"
+  waited="0"
+  systemcheck_package_manager_waiting="0"
+  while ! check_package_manager_running_helper; do
+    if [ "${waited}" -ge "${systemcheck_package_manager_wait_max}" ]; then
+      if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
+        ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
       fi
-      if ! [ "${systemcheck_package_manager_waiting}" = "1" ]; then
-         systemcheck_package_manager_waiting="1"
+      MSG="<p>Check Package Manager Running Result: a package manager (apt/dpkg) is still running after ${systemcheck_package_manager_wait_max} seconds; continuing without waiting further.</p>"
+      emit_message warning "${MSG}"
+      return 0
+    fi
+    if ! [ "${systemcheck_package_manager_waiting}" = "1" ]; then
+      systemcheck_package_manager_waiting="1"
 
-         progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
+      progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
 
-         MSG="${package_manager_waiting_msg_x}"
-         ${output_cli} "${output_opts[@]}" --waitmessagecli --typecli "info" --message "${MSG}" --done
-         ## Start progress bar to show we are waiting.
-         ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
-      fi
+      MSG="${package_manager_waiting_msg_x}"
+      ${output_cli} "${output_opts[@]}" --waitmessagecli --typecli "info" --message "${MSG}" --done
+      ## Start progress bar to show we are waiting.
+      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
+    fi
 
-      ## TODO: Consider stepping the progress bar forward as timeout
-      ## expiration approaches.
+    ## TODO: Consider stepping the progress bar forward as timeout
+    ## expiration approaches.
 
-      sleep "10" &
-      wait "$!" || true
-      waited="$(( waited + 10 ))"
-   done
+    sleep "10" &
+    wait "$!" || true
+    waited="$(( waited + 10 ))"
+  done
 
-   if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-   fi
-   MSG="<p>Check Package Manager Running Result: None running, ${status_ok}</p>"
-   run_if_verbose emit_message info "${MSG}"
-   return 0
+  if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
+  fi
+  MSG="<p>Check Package Manager Running Result: None running, ${status_ok}</p>"
+  run_if_verbose emit_message info "${MSG}"
+  return 0
 }

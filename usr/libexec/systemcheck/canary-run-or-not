@@ -10,18 +10,16 @@
 
 canary_config_folders=(/etc/systemcheck.d /usr/local/etc/systemcheck.d)
 
-## Default: run the canary unless a setting below disables it. '[ -v ]'
-## (not a bare assignment) so a caller's deliberate preset is preserved.
 [ -v canary_run ] || canary_run=true
 
 ## '--quiet' because grep otherwise fails if one folder is missing, even when the
 ## other one has a match.
 if grep --quiet --recursive '^systemcheck_skip_functions+=" download_whonix_news "' -- "${canary_config_folders[@]}" 2>/dev/null ; then
-    true "INFO: Legacy disabled in settings. Doing nothing. Exiting."
-    canary_run=false
+  true "INFO: Legacy disabled in settings. Doing nothing. Exiting."
+  canary_run=false
 fi
 
 if grep --quiet --recursive --extended-regexp '^[[:space:]]*(export[[:space:]]+)?canary=false' -- "${canary_config_folders[@]}" 2>/dev/null ; then
-    true "INFO: Disabled in settings. Doing nothing. Exiting."
-    canary_run=false
+  true "INFO: Disabled in settings. Doing nothing. Exiting."
+  canary_run=false
 fi

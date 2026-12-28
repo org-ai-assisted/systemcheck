@@ -1,0 +1,32 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## Stats a list of important files and prints the file names and relevant
+## stat info to stdout. Used to work around systemcheck's sandbox.
+
+## style-ok: no-tmp-hardcode - /tmp here is being stated, not used.
+
+set -o errexit
+set -o nounset
+set -o pipefail
+set -o errtrace
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
+
+path_list=(
+  /tmp
+  /tmp/user
+  /usr/bin/su
+  /var/lib/canary/canary-unixtime.txt
+)
+
+for path in "${path_list[@]}"; do
+  if stat_result="$(stat --format='%U'$'\t''%u'$'\t''%G'$'\t''%g'$'\t''%a' -- "${path}" 2>/dev/null)"; then
+    printf '%s\n' "${path}"$'\t'"${stat_result}"
+  else
+    printf '%s\n' "${path}"$'\t'"MISSING"
+  fi
+done

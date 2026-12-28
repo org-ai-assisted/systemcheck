@@ -12,29 +12,29 @@
 #set -x
 
 check_network_interfaces() {
-   local if_you_know_what_you_are_doing_msg
-   if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
+  local if_you_know_what_you_are_doing_msg
+  if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
 
-   if test -f /run/qubes/this-is-templatevm ; then
-      systemcheck_external_network_found="unknown"
-      ## Qubes Templates are non-networked as per Qubes default.
+  if test -f /run/qubes/this-is-templatevm ; then
+    systemcheck_external_network_found="unknown"
+    ## Qubes Templates are non-networked as per Qubes default.
+    return 0
+  fi
+
+  local network_ip_data
+
+  ## {{{ Kicksecure
+
+  if [ "${vm_lower_case_short}" = "machine" ]; then
+    if /usr/libexec/helper-scripts/check-network-access; then
+      systemcheck_external_network_found=true
+      local MSG="<p>Network Interfaces Check Result: External network interface found.</p>"
+      run_if_verbose emit_message info "${MSG}"
       return 0
-   fi
+    fi
 
-   local network_ip_data
-
-   ## {{{ Kicksecure
-
-   if [ "${vm_lower_case_short}" = "machine" ]; then
-      if /usr/libexec/helper-scripts/check-network-access; then
-         systemcheck_external_network_found=true
-         local MSG="<p>Network Interfaces Check Result: External network interface found.</p>"
-         run_if_verbose emit_message info "${MSG}"
-         return 0
-      fi
-
-      systemcheck_external_network_found=false
-      local MSG="\
+    systemcheck_external_network_found=false
+    local MSG="\
 <p>Network Interfaces Check Result: No external network interface found.<br>
 <br>
 Recommendation:<br>
@@ -48,47 +48,42 @@ did not show any output<br>
 If this error happens only during upgrading or is transient this error can be safely ignored.
 <br>
 ${if_you_know_what_you_are_doing_msg}</p>"
-      emit_message warning "${MSG}"
-      EXIT_CODE="1"
-      return 0
-   fi
+    emit_message warning "${MSG}"
+    EXIT_CODE="1"
+    return 0
+  fi
 
-   ## }}}
+  ## }}}
 
-   ## {{{ Whonix
+  ## {{{ Whonix
 
-   ## Init the per-interface fail flags + the qubes note: set only in their own branch,
-   ## but read unconditionally below (eth0_failed at the eth0 block, eth1_failed + the note
-   ## at the eth1 block) -- an unset read aborts under nounset (e.g. gateway eth1-down with
-   ## eth0 up leaves eth0_failed unset at its test; a non-Qubes eth1-down leaves the note
-   ## unset). Baseline matches the pre-nounset unset read.
-   local failed eth0_failed="false" eth1_failed="false" qubes_extra_message=""
+  local failed eth0_failed="false" eth1_failed="false" qubes_extra_message=""
 
-   failed=false
-   if ! leaprun eth0-carrier &>/dev/null ; then
-      eth0_failed=true
+  failed=false
+  if ! leaprun eth0-carrier &>/dev/null ; then
+    eth0_failed=true
+    failed=true
+  fi
+
+  if [ "${vm_lower_case_short}" = "gateway" ]; then
+    if ! leaprun eth1-carrier &>/dev/null ; then
+      eth1_failed=true
       failed=true
-   fi
+    fi
+  fi
 
-   if [ "${vm_lower_case_short}" = "gateway" ]; then
-      if ! leaprun eth1-carrier &>/dev/null ; then
-         eth1_failed=true
-         failed=true
-      fi
-   fi
+  if [ "${failed}" = "false" ]; then
+    systemcheck_external_network_found=true
+    local MSG="<p>Network Interfaces Check Result: ${status_ok}</p>"
+    run_if_verbose emit_message info "${MSG}"
+    return 0
+  fi
 
-   if [ "${failed}" = "false" ]; then
-      systemcheck_external_network_found=true
-      local MSG="<p>Network Interfaces Check Result: ${status_ok}</p>"
-      run_if_verbose emit_message info "${MSG}"
-      return 0
-   fi
-
-   if [ "${eth0_failed}" = "true" ]; then
-      systemcheck_external_network_found=false
-      local remediation
-      remediation="$(remediation_instructions "systemctl restart networking")"
-      local MSG="<p>Network Interfaces Check Result: network interface <code>eth0</code> not up!<br>
+  if [ "${eth0_failed}" = "true" ]; then
+    systemcheck_external_network_found=false
+    local remediation
+    remediation="$(remediation_instructions "systemctl restart networking")"
+    local MSG="<p>Network Interfaces Check Result: network interface <code>eth0</code> not up!<br>
 <br>
 Recommendation: try to manually start ${PROJECT_NAME} networking.
 <br>${remediation}
@@ -102,17 +97,17 @@ failed.<br>
 If this error happens only during upgrading or is transient this error can be safely ignored.
 <br>
 ${if_you_know_what_you_are_doing_msg}</p>"
-      emit_message warning "${MSG}"
-      EXIT_CODE="1"
-      return 0
-   fi
+    emit_message warning "${MSG}"
+    EXIT_CODE="1"
+    return 0
+  fi
 
-   if [ "${eth1_failed}" = "true" ]; then
-      if [ "${qubes_detected}" = "true" ]; then
-         qubes_extra_message="This might happen because you did not check mark the 'provides network' box for this VM?"
-      fi
+  if [ "${eth1_failed}" = "true" ]; then
+    if [ "${qubes_detected}" = "true" ]; then
+      qubes_extra_message="This might happen because you did not check mark the 'provides network' box for this VM?"
+    fi
 
-      local MSG="<p>Network Interfaces Check Result: network interface <code>eth1</code> not up!
+    local MSG="<p>Network Interfaces Check Result: network interface <code>eth1</code> not up!
 
 ${qubes_extra_message}
 
@@ -122,10 +117,10 @@ Debugging information:
 Command
 <code>cat /sys/class/net/eth1/carrier</code>
 failed.</p>"
-      emit_message warning "${MSG}"
-      EXIT_CODE="1"
-      return 0
-   fi
+    emit_message warning "${MSG}"
+    EXIT_CODE="1"
+    return 0
+  fi
 
-   ### }}}
+  ### }}}
 }

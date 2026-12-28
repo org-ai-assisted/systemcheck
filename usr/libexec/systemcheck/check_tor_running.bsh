@@ -12,40 +12,40 @@
 #set -x
 
 check_tor_running_do() {
-   local tor_pid_output
+  local tor_pid_output
 
-   ## Fallback.
-   tor_pid_exit_code="1"
+  ## Fallback.
+  tor_pid_exit_code="1"
 
-   ## Only check on Whonix-Gateway.
-   if [ ! -e "/usr/share/anon-gw-base-files/gateway" ]; then
-      tor_pid_message="Not running on Whonix-Gateway, therefore skipping, ${status_ok}"
-      tor_pid_exit_code="0"
-      return 0
-   fi
+  ## Only check on Whonix-Gateway.
+  if [ ! -e "/usr/share/anon-gw-base-files/gateway" ]; then
+    tor_pid_message="Not running on Whonix-Gateway, therefore skipping, ${status_ok}"
+    tor_pid_exit_code="0"
+    return 0
+  fi
 
-   ## Skip in Qubes-Whonix-Gateway TemplateVM, because Tor is not running there.
-   if test -f /run/qubes/this-is-templatevm ; then
-      tor_pid_message="Running inside a Qubes-Whonix-Gateway TemplateVM, therefore skipping, ${status_ok}"
-      tor_pid_exit_code="0"
-      return 0
-   fi
+  ## Skip in Qubes-Whonix-Gateway TemplateVM, because Tor is not running there.
+  if test -f /run/qubes/this-is-templatevm ; then
+    tor_pid_message="Running inside a Qubes-Whonix-Gateway TemplateVM, therefore skipping, ${status_ok}"
+    tor_pid_exit_code="0"
+    return 0
+  fi
 
-   tor_pid_exit_code="0"
-   tor_pid_output="$(leaprun check-tor-running)" || { tor_pid_exit_code="$?" ; true; };
-   tor_pid_output="$(sanitize-string -- 8192 "${tor_pid_output}")"
-   tor_pid_message="$(br_add "${tor_pid_output}")"
-   return 0
+  tor_pid_exit_code="0"
+  tor_pid_output="$(leaprun check-tor-running)" || tor_pid_exit_code="$?"
+  tor_pid_output="$(sanitize-string -- 8192 "${tor_pid_output}")"
+  tor_pid_message="$(br_add "${tor_pid_output}")"
+  return 0
 }
 
 check_tor_running() {
-   ## returns: tor_pid_exit_code, tor_pid_message
-   check_tor_running_do
+  ## returns: tor_pid_exit_code, tor_pid_message
+  check_tor_running_do
 
-   if [ ! "${tor_pid_exit_code}" = "0" ]; then
-      local remediation
-      remediation="$(remediation_instructions "systemctl restart tor@default")"
-      local MSG="<p>\
+  if [ ! "${tor_pid_exit_code}" = "0" ]; then
+    local remediation
+    remediation="$(remediation_instructions "systemctl restart tor@default")"
+    local MSG="<p>\
 Tor Running Check Result: <b>Tor is not running.</b>
 <br>
 <br>You must fix this error before you can use Tor.
@@ -67,11 +67,11 @@ See also:
 <br>Debugging information:
 <br>
 <br>${tor_pid_message}</p>"
-      emit_message error "${MSG}"
-      EXIT_CODE="1"
-      return 0
-   else
-      local MSG="<p>Tor Running Check Result: ${tor_pid_message}</p>"
-      run_if_verbose emit_message info "${MSG}"
-   fi
+    emit_message error "${MSG}"
+    EXIT_CODE="1"
+    return 0
+  else
+    local MSG="<p>Tor Running Check Result: ${tor_pid_message}</p>"
+    run_if_verbose emit_message info "${MSG}"
+  fi
 }

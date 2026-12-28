@@ -19,8 +19,8 @@
 # shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/check_runtime.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
 if ! declare -F was_executed >/dev/null; then
-   printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
-   exit 1
+  printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+  exit 1
 fi
 
 ## If anyone adds a VPN or something similar to Whonix-Workstation
@@ -76,12 +76,12 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 ## systemcheck sourced fragments. These are listed explicitly so they can be
 ## sourced by shellcheck. To update, open a terminal in
 ## systemcheck/usr/libexec/systemcheck, and run:
-##    for i in *.bsh; do
-##       printf '%s\n' \
-##          "bash -n /usr/libexec/systemcheck/${i}" \
-##          "# shellcheck source=./${i}" \
-##          "source /usr/libexec/systemcheck/${i}"
-##    done
+##   for i in *.bsh; do
+##     printf '%s\n' \
+##       "bash -n /usr/libexec/systemcheck/${i}" \
+##       "# shellcheck source=./${i}" \
+##       "source /usr/libexec/systemcheck/${i}"
+##   done
 bash -n /usr/libexec/systemcheck/arg_max.bsh
 # shellcheck source=./arg_max.bsh
 source /usr/libexec/systemcheck/arg_max.bsh
@@ -193,6 +193,8 @@ source /usr/libexec/systemcheck/check_systemd_clock.bsh
 bash -n /usr/libexec/systemcheck/check_system_ready.bsh
 # shellcheck source=./check_system_ready.bsh
 source /usr/libexec/systemcheck/check_system_ready.bsh
+bash -n /usr/libexec/systemcheck/check_systemcheck_hardening.bsh
+# shellcheck source=./check_systemcheck_hardening.bsh
 source /usr/libexec/systemcheck/check_systemcheck_hardening.bsh
 bash -n /usr/libexec/systemcheck/check_tempdir.bsh
 # shellcheck source=./check_tempdir.bsh
@@ -268,420 +270,352 @@ bash -n /usr/libexec/systemcheck/uwt_tool.bsh
 source /usr/libexec/systemcheck/uwt_tool.bsh
 
 systemcheck_move_progress_bar_to_percent() {
-   if [ "${silent}" -ge "3" ]; then
-      true "silent is ${silent}. Skipping ${FUNCNAME[0]} $1."
-      return 0
-   fi
-   ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "$1"
+  if [ "${silent}" -ge "3" ]; then
+    true "silent is ${silent}. Skipping ${FUNCNAME[0]} $1."
+    return 0
+  fi
+  ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "$1"
 }
 
 systemcheck_progress_main_increment() {
-   if ! is_whole_number "${PROGRESS_MAIN}"; then
-      PROGRESS_MAIN="0"
-   fi
-   local increment
-   increment="$1"
-   if ! is_whole_number "${increment}"; then
-     exit 1
-   fi
-   PROGRESS_MAIN="$(( PROGRESS_MAIN + increment ))"
-   systemcheck_run_function systemcheck_move_progress_bar_to_percent "${PROGRESS_MAIN}"
+  if ! is_whole_number "${PROGRESS_MAIN}"; then
+    PROGRESS_MAIN="0"
+  fi
+  local increment
+  increment="$1"
+  if ! is_whole_number "${increment}"; then
+    exit 1
+  fi
+  PROGRESS_MAIN="$(( PROGRESS_MAIN + increment ))"
+  systemcheck_run_function systemcheck_move_progress_bar_to_percent "${PROGRESS_MAIN}"
 }
 
 systemcheck_progress_main_open() {
-   ## global progressbaridx
-   progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
+  ## global progressbaridx
+  progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
 
-   local MSG="${NOTIFY_MSG}"
+  local MSG="${NOTIFY_MSG}"
 
-   if [ "${silent}" -ge "3" ]; then
-      true "silent is ${silent}. Skipping progress bar."
-      return 0
-   fi
+  if [ "${silent}" -ge "3" ]; then
+    true "silent is ${silent}. Skipping progress bar."
+    return 0
+  fi
 
-   ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
+  ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
 }
 
 systemcheck_main() {
-   #set -x
-   set -o errexit
-   set -o nounset
-   set -o pipefail
-   set -o errtrace
-
-   #trap 'sleep 1' DEBUG
-
-   trap "error_handler" ERR ## /usr/libexec/msgcollector/error_handler
-   set +e
-
-   ## Default optional flag vars (set only conditionally elsewhere) so the
-   ## normal path never reads them while unset.
-   [ -v verbose ] || verbose=""
-   [ -v CLI ] || CLI=""
-   [ -v GUI ] || GUI=""
-   [ -v BUG ] || BUG=""
-   [ -v deprecated_derivative ] || deprecated_derivative=""
-   [ -v systemcheck_autostart_mode ] || systemcheck_autostart_mode="false"
-   [ -v systemcheck_skip_functions ] || systemcheck_skip_functions=""
-   [ -v systemcheck_skip_functions_cli ] || systemcheck_skip_functions_cli=""
-   [ -v systemcheck_ignore_failed_units_cli ] || systemcheck_ignore_failed_units_cli=""
-   [ -v systemcheck_journal_ignore_fixed_cli ] || systemcheck_journal_ignore_fixed_cli=""
-   [ -v systemcheck_journal_ignore_match_cli ] || systemcheck_journal_ignore_match_cli=""
-   [ -v systemcheck_journal_max_lines_cli ] || systemcheck_journal_max_lines_cli=""
-   ## Config (30_default.conf) normally sets these; default them so a run without
-   ## the shipped conf (e.g. a test harness) still has the journal-read bound.
-   [ -v systemcheck_journal_max_lines ] || systemcheck_journal_max_lines="10000"
-   [ -v systemcheck_journal_read_timeout ] || systemcheck_journal_read_timeout="120"
-   ## Cross-check detection flag (set by check_network_interfaces); default a
-   ## baseline so a consumer check run alone or before it does not read it unset.
-   [ -v systemcheck_external_network_found ] || systemcheck_external_network_found="unknown"
-   ## Secure Boot flag: set by check_secure_boot, read bare by check_tirdad_module.
-   ## check_secure_boot leaves it unset on every early return (BIOS: no
-   ## /sys/firmware/efi; silent>=4) and may not run before the tirdad check at all,
-   ## so the bare read aborts the WHOLE run under nounset. Baseline false
-   ## (secure-boot-off: the safe, non-alarming default, matching check_secure_boot's
-   ## own BIOS/undetected paths); a real detection overwrites it.
-   [ -v secure_boot_status_enabled ] || secure_boot_status_enabled="false"
-   ## CLI flag vars set only in their parse_cmd option arm; default to the same
-   ## empty value the pre-nounset unset read yielded.
-   [ -v FUNCTION ] || FUNCTION=""
-   [ -v DEL_TMP ] || DEL_TMP=""
-   [ -v leak_tests ] || leak_tests=""
-   [ -v show_ip ] || show_ip=""
-   ## Progress-bar id: set only when a progress bar is opened; cleanup reads it
-   ## to close one, so a run that opened none must still see it defined.
-   [ -v progressbaridx ] || progressbaridx=""
-   ## Overall progress-percentage accumulator: systemcheck_progress_main_increment
-   ## reads it before its first increment, so baseline the numeric start.
-   [ -v PROGRESS_MAIN ] || PROGRESS_MAIN="0"
-   ## Overall exit status: individual checks raise it to non-zero on failure;
-   ## initialize the success baseline so cleanup can read it on a clean run.
-   [ -v EXIT_CODE ] || EXIT_CODE="0"
-   ## Optional env override to skip the root check.
-   [ -v ROOT_CHECK ] || ROOT_CHECK=""
-   ## Cleanup runs from the SIGTERM/SIGINT/SIGUSR2/EXIT traps, which are armed as soon as
-   ## cleanup.bsh is sourced -- i.e. BEFORE preparation sets these. A signal or error
-   ## during parse_cmd/early startup would fire cleanup with them unset, aborting the
-   ## cleanup itself under nounset (masking the real exit). Baseline them; preparation
-   ## overwrites with the real temp dir / window titles. (SIGNAL_TYPE is set by each trap
-   ## handler before cleanup's body; IDENTIFIER is set at top level.)
-   [ -v TEMP_DIR ] || TEMP_DIR=""
-   [ -v TITLE_X ] || TITLE_X=""
-   [ -v TITLE_CLI ] || TITLE_CLI=""
-   ## Optional env overrides on the confinement allowlist: forwarded only when the
-   ## caller set them, so unset on a normal run. Each is read bare by a check
-   ## (curl pin arg, IP-forwarding exit toggle), so baseline them like ROOT_CHECK or
-   ## that read aborts under nounset. Do NOT add a var whose OWN check already
-   ## self-defaults it with `[ -v X ] ||` (e.g. spectre_meltdown_check): a baseline
-   ## here pre-empts that `[ -v ]`, silently overriding the check's intended default.
-   [ -v CURL_TPO_PIN_CERT ] || CURL_TPO_PIN_CERT=""
-   [ -v NO_EXIT_ON_IP_FORWARDING_DETECTION ] || NO_EXIT_ON_IP_FORWARDING_DETECTION=""
-
-   ## Shared diagnostic globals interpolated by error/status DUMP strings -- the
-   ## tor-bootstrap ERR handler check_tor_bootstrap_script_error and the anondate
-   ## result blocks. Each is set by a check, or by a sourced helper
-   ## (check_tor_bootstrap_status in helper-scripts), that may NOT have run when a
-   ## dump fires: a Tor-down failure path, or the ERR trap firing before the
-   ## assignment. Baseline them here, before any check runs, so a dump reads empty
-   ## instead of aborting the WHOLE run under nounset with 'unbound variable'; a
-   ## check that did run overwrites with the real value. Central registry over N
-   ## per-site ${var-} guards.
-   [ -v anondate_issue ] || anondate_issue=""
-   [ -v anondate_recommendation ] || anondate_recommendation=""
-   [ -v anondate_debugging_information ] || anondate_debugging_information=""
-   [ -v tor_bootstrap_percent ] || tor_bootstrap_percent=""
-   [ -v tor_circuit_established ] || tor_circuit_established=""
-   [ -v tor_circuit_established_word ] || tor_circuit_established_word=""
-   [ -v tor_bootstrap_timeout_type ] || tor_bootstrap_timeout_type=""
-   [ -v tor_bootstrap_status ] || tor_bootstrap_status=""
-   [ -v check_socks_port_open_test ] || check_socks_port_open_test=""
-   [ -v systemcheck_tor_bootstrap_waited_seconds ] || systemcheck_tor_bootstrap_waited_seconds=""
-   [ -v systemcheck_tor_bootstrap_wait_max ] || systemcheck_tor_bootstrap_wait_max=""
-   [ -v time_synchronization_status_word ] || time_synchronization_status_word=""
-   [ -v time_synchronization_msg ] || time_synchronization_msg=""
-   [ -v whonix_firewall_status_word ] || whonix_firewall_status_word=""
-   [ -v whonix_firewall_status_notification ] || whonix_firewall_status_notification=""
-   ## Cross-call Tor-detection flag: check_tor_socks_or_trans_port sets it to 1 only
-   ## on a path where Tor could not be detected, then reads it on a later call.
-   [ -v NOT_USING_TOR ] || NOT_USING_TOR=""
-
-   ## Outputs of the SKIPPABLE detection functions (virtualizer_detection,
-   ## sysmaint_state_detection) -- each set by a detection that --skip, or a check running
-   ## before the detection, can bypass, then read BARE by a later consumer check across
-   ## function boundaries (check_virtualizer/pvclock/grub_security/full_disk_encryption read
-   ## the virtualizer globals; check_user_sysmaint_split/secure_boot/privilege_escalation_tool/
-   ## unrestricted_mode_in_template/operating_system read the sysmaint ones). A skipped
-   ## detection leaves them unset -> the bare read aborts the WHOLE run under nounset.
-   ## Baseline to each detection's not-run/indeterminate value, NEVER to a confirmed-safe one:
-   ## a skipped security check must not read as a definitive "all clear". An empty "" is also
-   ## wrong (virtualizer "" prints an empty tool/virtualizer name).
-   ##  - virtualizer_detection: tool name defaults to systemd-detect-virt (preparation.bsh:371),
-   ##    tool-unavailable to false (:377), and an undetermined result to "unknown" (:381,:401).
-   ##    "unknown" (not "none") keeps FDE/GRUB-password checks SKIPPED, matching the
-   ##    tool-unavailable path -- those checks run only when bare metal is CONFIRMED (= "none").
-   ##  - sysmaint_state_detection: split/session default 'false' (preparation.bsh:412-413) and are
-   ##    read by positive `= "true"` checks, so 'false' == their not-detected path. But
-   ##    booted_with_remove_sysmaint_qubes feeds a SECURITY warning, so it baselines to the
-   ##    indeterminate "unknown" (NOT 'false', the confirmed-restricted value): the consumer
-   ##    check_unrestricted_mode_in_template warns ONLY on a confirmed 'true', so "unknown" neither
-   ##    falsely warns nor falsely clears. The detection overwrites all of these when it runs.
-   [ -v systemcheck_virtualizer_detected ] || systemcheck_virtualizer_detected="unknown"
-   [ -v systemcheck_virtualizer_tool_unavailable ] || systemcheck_virtualizer_tool_unavailable="false"
-   [ -v systemcheck_virt_detection_tool ] || systemcheck_virt_detection_tool="systemd-detect-virt"
-   [ -v user_sysmaint_split_installed ] || user_sysmaint_split_installed="false"
-   [ -v booted_in_sysmaint_session ] || booted_in_sysmaint_session="false"
-   [ -v booted_with_remove_sysmaint_qubes ] || booted_with_remove_sysmaint_qubes="unknown"
-   ## Cross-check Tor port-detection results: check_tor_socks_or_trans_port sets these only
-   ## on a path that actually probed, then check_stream_isolation reads them bare. A skipped
-   ## or non-probing connectivity check leaves them unset -> abort under nounset.
-   [ -v CHECK_TOR_RESULT_SOCKS_PORT ] || CHECK_TOR_RESULT_SOCKS_PORT=""
-   [ -v CHECK_TOR_RESULT_TRANS_PORT ] || CHECK_TOR_RESULT_TRANS_PORT=""
-
-   ## This MUST be done before parse_cmd_options is called, or systemcheck
-   ## may execute arbitrary Bash commands present in the 'verbose' env var.
-   if ! is_whole_number "${verbose}"; then
-     verbose="0"
-   fi
-
-   ## Project identity BEFORE parse_cmd_options: `--help` is handled during parse and
-   ## help_cli prints PROJECT_NAME/PROJECT_HOMEPAGE -- resolve them first so --help does
-   ## not abort under nounset. preparation re-invokes it harmlessly.
-   determine_project_name
-
-   parse_cmd_options "$@" ## parse_cmd
-
-   ## privleap is needed for several tests.
-   "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/try-wait-for-privleap-socket-ready
-
-   preparation ## preparation
-
-   ## uses network: no
-   systemcheck_run_function source_config ## preparation
-
-   ## Conditionally only run the function name that was given by the --function
-   ## command line parameter. Then exit.
-   systemcheck_run_function function_manual_run ## function_manual_run
-
-   ## uses network: no
-   systemcheck_run_function root_check ## root_check
-   systemcheck_run_function check_login_environment ## preparation
-   systemcheck_run_function show_systemcheck_header ## preparation
-   systemcheck_run_function input_notification ## preparation
-
-   ## uses network: no
-   systemcheck_run_function check_unrestricted_mode_in_template ## check_unrestricted_mode_in_template
-
-   ## uses network: no
-   systemcheck_run_function check_sysmaint_boot_role_mismatch ## check_user_sysmaint_split
-
-   ## uses network: no
-   systemcheck_run_function check_system_ready ## check_system_ready
-
-   ## uses network: no
-   systemcheck_run_function check_apparmor ## check_apparmor
-
-   ## uses network: no
-   systemcheck_run_function check_environment_variables ## check_environment_variables
-
-   ## uses network: no
-   systemcheck_run_function check_tempdir ## check_tempdir
-
-   systemcheck_run_function check_pam_namespace ## check_pam_namespace
-
-   ## uses network: no
-   systemcheck_run_function check_privleap_group_membership ## check_privilege_escalation_tool
-   systemcheck_run_function check_privilege_escalation_tools ## check_privilege_escalation_tool
-
-   ## uses network: no
-   systemcheck_run_function check_systemcheck_hardening ## check_systemcheck_hardening
-
-   ## uses network: no
-   systemcheck_run_function show_versions ## show_versions
-   systemcheck_run_function show_deprecation_notice ## show_versions
-
-   ## uses network: no
-   systemcheck_run_function check_man ## check_man
-
-   ## uses network: no
-   systemcheck_run_function check_spectre_meltdown ## check_spectre_meltdown
-
-   ## uses network: no
-   systemcheck_run_function check_dpkg ## check_dpkg
-
-   ## uses network: no
-   systemcheck_run_function check_services ## check_services
-
-   ## uses network: no
-   systemcheck_run_function check_journal ## check_services
-
-   ## uses network: no
-   systemcheck_run_function check_network_interfaces ## check_network_interfaces
-
-   ## uses network: no
-   systemcheck_run_function check_qubes_settings ## check_qubes
-
-   ## uses network: no
-   systemcheck_run_function check_whonix_firewall_systemd_status ## check_services
-
-   ## uses network: no
-   ## Own Progress Bar: Yes
-   systemcheck_run_function check_package_manager_running ## check_package_manager_running
-
-   ## uses network: no (Runs only on Whonix-Gateway.)
-   systemcheck_run_function check_tor_enabled ## check_tor_enabled
-
-   ## uses network: no (Runs only on Whonix-Gateway.)
-   systemcheck_run_function check_tor_config ## check_tor_config
-
-   ## uses network: no (Runs only on Whonix-Gateway.)
-   systemcheck_run_function check_tor_running ## check_tor_running
-
-   ## uses network: no (Runs only on Whonix-Gateway.)
-   systemcheck_run_function check_control_port_filter_running ## check_control_port_filter
-
-   ## uses network: no (Runs only on Whonix-Gateway.)
-   systemcheck_run_function check_anondate_show
-
-   ## Only connects to Whonix-Gateway.
-   systemcheck_run_function check_tor_socks_port_reachability ## check_tor_socks_port_reachability
-   ## Only connects to Whonix-Gateway.
-   ## Own Progress Bar: Yes
-   systemcheck_run_function check_tor_bootstrap ## check_tor_bootstrap
-
-   systemcheck_run_function systemcheck_progress_main_open
-
-   ## uses network: no
-   systemcheck_run_function check_packages ## check_packages
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_initializer ## check_initializer
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   ## sets: systemcheck_virtualizer_detected
-   systemcheck_run_function check_virtualizer ## check_virtualizer
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   ## requires: systemcheck_virtualizer_detected
-   systemcheck_run_function check_pvclock ## check_pvclock
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_timezone ## check_timezone
-   systemcheck_progress_main_increment "1"
-
-   ## Disabled because of systemd bug.
-   ## timedatectl: caches NTP enablement state, better shouldn't
-   ## https://github.com/systemd/systemd/issues/1329
-   ## uses network: no
-   #systemcheck_run_function check_systemd_clock ## check_systemd_clock
-   #systemcheck_progress_main_increment "6"
-
-   ## uses network: no (Runs only on Whonix-Gateway.)
-   systemcheck_run_function check_ip_forwarding_disabled ## check_ip_forwarding_disabled
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function disclaimer ## disclaimer
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_logs ## check_logs
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_hostname ## check_hostname
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_entropy ## check_entropy
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_audio ## check_audio
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_non_freedom ## check_non_freedom
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_debian_eol ## check_debian_eol
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_user_sysmaint_split ## check_user_sysmaint_split
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_full_disk_encryption ## check_full_disk_encryption
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_grub_security ## check_grub_security
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_kernel_hardening_cmdline ## check_kernel_hardening_cmdline
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_mount_options ## check_mount_options
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_login_security ## check_login_security
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_su_access ## check_su_access
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_secure_boot ## check_secure_boot
-   systemcheck_run_function check_build_mok_keys ## check_secure_boot
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_tirdad_module ## check_tirdad_module
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function check_apt_repository ## check_apt_repository
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: yes (local network only)
-   systemcheck_run_function check_qubes_update_proxy ## check_qubes
-   systemcheck_progress_main_increment "3"
-
-   ## uses network: yes
-   systemcheck_run_function check_tor_connectivity ## check_tor_socks_or_trans_port
-   systemcheck_progress_main_increment "15"
-
-   ## uses network: no
-   systemcheck_run_function check_stream_isolation ## check_stream_isolation
-   systemcheck_progress_main_increment "15"
-
-   ## uses network: yes
-   systemcheck_run_function check_operating_system ## check_operating_system
-   systemcheck_progress_main_increment "15"
-
-   ## uses network: no
-   systemcheck_run_function check_warrant_canary ## check_warrant_canary.bsh
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function donate ## donate
-   systemcheck_progress_main_increment "1"
-
-   ## uses network: no
-   systemcheck_run_function cleanup ## cleanup
+  #set -x
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+  set -o errtrace
+
+  #trap 'sleep 1' DEBUG
+
+  trap "error_handler" ERR ## /usr/libexec/msgcollector/error_handler
+  set +e
+
+  ## Default optional flag vars (set only conditionally elsewhere) so the
+  ## normal path never reads them while unset.
+  default_if_empty verbose ""
+  default_if_empty CLI ""
+  default_if_empty GUI ""
+  default_if_empty BUG ""
+  default_if_empty deprecated_derivative ""
+  default_if_empty systemcheck_autostart_mode "false"
+  default_if_empty systemcheck_skip_functions ""
+  default_if_empty systemcheck_skip_functions_cli ""
+  default_if_empty systemcheck_ignore_failed_units_cli ""
+  default_if_empty systemcheck_journal_ignore_fixed_cli ""
+  default_if_empty systemcheck_journal_ignore_match_cli ""
+  default_if_empty systemcheck_journal_max_lines_cli ""
+  default_if_empty systemcheck_journal_max_lines "10000"
+  default_if_empty systemcheck_journal_read_timeout "120"
+  default_if_empty systemcheck_external_network_found "unknown"
+  default_if_empty secure_boot_status_enabled "false"
+  default_if_empty FUNCTION ""
+  default_if_empty DEL_TMP ""
+  default_if_empty leak_tests ""
+  default_if_empty show_ip ""
+  default_if_empty progressbaridx ""
+  default_if_empty PROGRESS_MAIN "0"
+  default_if_empty EXIT_CODE "0"
+  default_if_empty ROOT_CHECK ""
+  default_if_empty TEMP_DIR ""
+  default_if_empty TITLE_X ""
+  default_if_empty TITLE_CLI ""
+  default_if_empty CURL_TPO_PIN_CERT ""
+  default_if_empty NO_EXIT_ON_IP_FORWARDING_DETECTION ""
+
+  default_if_empty anondate_issue ""
+  default_if_empty anondate_recommendation ""
+  default_if_empty anondate_debugging_information ""
+  default_if_empty tor_bootstrap_percent ""
+  default_if_empty tor_circuit_established ""
+  default_if_empty tor_circuit_established_word ""
+  default_if_empty tor_bootstrap_timeout_type ""
+  default_if_empty tor_bootstrap_status ""
+  default_if_empty check_socks_port_open_test ""
+  default_if_empty systemcheck_tor_bootstrap_waited_seconds ""
+  default_if_empty systemcheck_tor_bootstrap_wait_max ""
+  default_if_empty time_synchronization_status_word ""
+  default_if_empty time_synchronization_msg ""
+  default_if_empty whonix_firewall_status_word ""
+  default_if_empty whonix_firewall_status_notification ""
+  default_if_empty NOT_USING_TOR ""
+
+  default_if_empty systemcheck_virtualizer_detected "unknown"
+  default_if_empty systemcheck_virtualizer_tool_unavailable "false"
+  default_if_empty systemcheck_virt_detection_tool "systemd-detect-virt"
+  default_if_empty user_sysmaint_split_installed "false"
+  default_if_empty booted_in_sysmaint_session "false"
+  default_if_empty booted_with_remove_sysmaint_qubes "unknown"
+  default_if_empty CHECK_TOR_RESULT_SOCKS_PORT ""
+  default_if_empty CHECK_TOR_RESULT_TRANS_PORT ""
+
+  ## This MUST be done before parse_cmd_options is called, or systemcheck
+  ## may execute arbitrary Bash commands present in the 'verbose' env var.
+  if ! is_whole_number "${verbose}"; then
+    verbose="0"
+  fi
+
+  determine_project_name
+
+  parse_cmd_options "$@" ## parse_cmd
+
+  ## privleap is needed for several tests.
+  "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/try-wait-for-privleap-socket-ready
+
+  preparation ## preparation
+
+  ## uses network: no
+  systemcheck_run_function source_config ## preparation
+
+  ## Conditionally only run the function name that was given by the --function
+  ## command line parameter. Then exit.
+  systemcheck_run_function function_manual_run ## function_manual_run
+
+  ## uses network: no
+  systemcheck_run_function root_check ## root_check
+  systemcheck_run_function check_login_environment ## preparation
+  systemcheck_run_function show_systemcheck_header ## preparation
+  systemcheck_run_function input_notification ## preparation
+
+  ## uses network: no
+  systemcheck_run_function check_unrestricted_mode_in_template ## check_unrestricted_mode_in_template
+
+  ## uses network: no
+  systemcheck_run_function check_sysmaint_boot_role_mismatch ## check_user_sysmaint_split
+
+  ## uses network: no
+  systemcheck_run_function check_system_ready ## check_system_ready
+
+  ## uses network: no
+  systemcheck_run_function check_apparmor ## check_apparmor
+
+  ## uses network: no
+  systemcheck_run_function check_environment_variables ## check_environment_variables
+
+  ## uses network: no
+  systemcheck_run_function check_tempdir ## check_tempdir
+
+  systemcheck_run_function check_pam_namespace ## check_pam_namespace
+
+  ## uses network: no
+  systemcheck_run_function check_privleap_group_membership ## check_privilege_escalation_tool
+  systemcheck_run_function check_privilege_escalation_tools ## check_privilege_escalation_tool
+
+  ## uses network: no
+  systemcheck_run_function check_systemcheck_hardening ## check_systemcheck_hardening
+
+  ## uses network: no
+  systemcheck_run_function show_versions ## show_versions
+  systemcheck_run_function show_deprecation_notice ## show_versions
+
+  ## uses network: no
+  systemcheck_run_function check_man ## check_man
+
+  ## uses network: no
+  systemcheck_run_function check_spectre_meltdown ## check_spectre_meltdown
+
+  ## uses network: no
+  systemcheck_run_function check_dpkg ## check_dpkg
+
+  ## uses network: no
+  systemcheck_run_function check_services ## check_services
+
+  ## uses network: no
+  systemcheck_run_function check_journal ## check_services
+
+  ## uses network: no
+  systemcheck_run_function check_network_interfaces ## check_network_interfaces
+
+  ## uses network: no
+  systemcheck_run_function check_qubes_settings ## check_qubes
+
+  ## uses network: no
+  systemcheck_run_function check_whonix_firewall_systemd_status ## check_services
+
+  ## uses network: no
+  ## Own Progress Bar: Yes
+  systemcheck_run_function check_package_manager_running ## check_package_manager_running
+
+  ## uses network: no (Runs only on Whonix-Gateway.)
+  systemcheck_run_function check_tor_enabled ## check_tor_enabled
+
+  ## uses network: no (Runs only on Whonix-Gateway.)
+  systemcheck_run_function check_tor_config ## check_tor_config
+
+  ## uses network: no (Runs only on Whonix-Gateway.)
+  systemcheck_run_function check_tor_running ## check_tor_running
+
+  ## uses network: no (Runs only on Whonix-Gateway.)
+  systemcheck_run_function check_control_port_filter_running ## check_control_port_filter
+
+  ## uses network: no (Runs only on Whonix-Gateway.)
+  systemcheck_run_function check_anondate_show
+
+  ## Only connects to Whonix-Gateway.
+  systemcheck_run_function check_tor_socks_port_reachability ## check_tor_socks_port_reachability
+  ## Only connects to Whonix-Gateway.
+  ## Own Progress Bar: Yes
+  systemcheck_run_function check_tor_bootstrap ## check_tor_bootstrap
+
+  systemcheck_run_function systemcheck_progress_main_open
+
+  ## uses network: no
+  systemcheck_run_function check_packages ## check_packages
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_initializer ## check_initializer
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  ## sets: systemcheck_virtualizer_detected
+  systemcheck_run_function check_virtualizer ## check_virtualizer
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  ## requires: systemcheck_virtualizer_detected
+  systemcheck_run_function check_pvclock ## check_pvclock
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_timezone ## check_timezone
+  systemcheck_progress_main_increment "1"
+
+  ## Disabled because of systemd bug.
+  ## timedatectl: caches NTP enablement state, better shouldn't
+  ## https://github.com/systemd/systemd/issues/1329
+  ## uses network: no
+  #systemcheck_run_function check_systemd_clock ## check_systemd_clock
+  #systemcheck_progress_main_increment "6"
+
+  ## uses network: no (Runs only on Whonix-Gateway.)
+  systemcheck_run_function check_ip_forwarding_disabled ## check_ip_forwarding_disabled
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function disclaimer ## disclaimer
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_logs ## check_logs
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_hostname ## check_hostname
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_entropy ## check_entropy
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_audio ## check_audio
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_non_freedom ## check_non_freedom
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_debian_eol ## check_debian_eol
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_user_sysmaint_split ## check_user_sysmaint_split
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_full_disk_encryption ## check_full_disk_encryption
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_grub_security ## check_grub_security
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_kernel_hardening_cmdline ## check_kernel_hardening_cmdline
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_mount_options ## check_mount_options
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_login_security ## check_login_security
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_su_access ## check_su_access
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_secure_boot ## check_secure_boot
+  systemcheck_run_function check_build_mok_keys ## check_secure_boot
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_tirdad_module ## check_tirdad_module
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function check_apt_repository ## check_apt_repository
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: yes (local network only)
+  systemcheck_run_function check_qubes_update_proxy ## check_qubes
+  systemcheck_progress_main_increment "3"
+
+  ## uses network: yes
+  systemcheck_run_function check_tor_connectivity ## check_tor_socks_or_trans_port
+  systemcheck_progress_main_increment "15"
+
+  ## uses network: no
+  systemcheck_run_function check_stream_isolation ## check_stream_isolation
+  systemcheck_progress_main_increment "15"
+
+  ## uses network: yes
+  systemcheck_run_function check_operating_system ## check_operating_system
+  systemcheck_progress_main_increment "15"
+
+  ## uses network: no
+  systemcheck_run_function check_warrant_canary ## check_warrant_canary.bsh
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function donate ## donate
+  systemcheck_progress_main_increment "1"
+
+  ## uses network: no
+  systemcheck_run_function cleanup ## cleanup
 }
 
 if was_executed "${BASH_SOURCE[0]}"; then
-   systemcheck_main "$@"
+  systemcheck_main "$@"
 fi
 
 ## End of systemcheck script.

@@ -10,226 +10,228 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_tor_bootstrap() {
-   if test -f /run/qubes/this-is-templatevm ; then
-      return 0
-   fi
+  if test -f /run/qubes/this-is-templatevm ; then
+    return 0
+  fi
 
-   if [ "${systemcheck_external_network_found}" = "false" ]; then
-      local MSG="<p>Tor Connection Result: Skipped. (Because no external network interface detected.)</p>"
-      emit_message info "${MSG}"
-      local MSG="<p>Time Synchronization Result: Skipped. (Because no external network interface detected.)</p>"
-      emit_message info "${MSG}"
-      return 0
-   fi
+  if [ "${systemcheck_external_network_found}" = "false" ]; then
+    local MSG="<p>Tor Connection Result: Skipped. (Because no external network interface detected.)</p>"
+    emit_message info "${MSG}"
+    local MSG="<p>Time Synchronization Result: Skipped. (Because no external network interface detected.)</p>"
+    emit_message info "${MSG}"
+    return 0
+  fi
 
-   while true; do
-      check_tor_bootstrap_require_leaprun || break || return 0
+  while true; do
+    check_tor_bootstrap_require_leaprun || break || return 0
 
-      check_tor_bootstrap_init
+    check_tor_bootstrap_init
 
-      check_tor_bootstrap_grace || continue || return 0
-      check_tor_bootstrap_known_failure_cases || break || return 0
-      check_tor_bootstrap_unknown_failure_cases || break || return 0
-      check_tor_bootstrap_stop_when_bootstrap_done || break || return 0
+    check_tor_bootstrap_grace || continue || return 0
+    check_tor_bootstrap_known_failure_cases || break || return 0
+    check_tor_bootstrap_unknown_failure_cases || break || return 0
+    check_tor_bootstrap_stop_when_bootstrap_done || break || return 0
 
-      check_tor_bootstrap_show_wait_notification_maybe
+    check_tor_bootstrap_show_wait_notification_maybe
 
-      check_tor_bootstrap_wait_longer_maybe || continue || return 0
-      check_tor_bootstrap_give_up_on_connection_issue_maybe || break || return 0
-      check_tor_bootstrap_give_up_on_timesync_issue_maybe || break || return 0
+    check_tor_bootstrap_wait_longer_maybe || continue || return 0
+    check_tor_bootstrap_give_up_on_connection_issue_maybe || break || return 0
+    check_tor_bootstrap_give_up_on_timesync_issue_maybe || break || return 0
 
-      check_tor_bootstrap_script_error || break || return 0
+    check_tor_bootstrap_script_error || break || return 0
 
-      break
-   done
+    break
+  done
 }
 
 check_tor_bootstrap_require_leaprun() {
-   ## systemcheck reads Tor's bootstrap percentage and circuit status through
-   ## leaprun. Make sure it works so we don't loop and timeout if it's broken.
-   leaprun_useable_test
+  ## systemcheck reads Tor's bootstrap percentage and circuit status through
+  ## leaprun. Make sure it works so we don't loop and timeout if it's broken.
+  leaprun_useable_test
 
-   if [ "${use_leaprun}" = "yes" ]; then
-      return 0
-   fi
+  if [ "${use_leaprun}" = "yes" ]; then
+    return 0
+  fi
 
-   ## leaprun_useable_result does not need sanitized.
-   local MSG="<p>Tor Connection Result:
+  ## leaprun_useable_result does not need sanitized.
+  local MSG="<p>Tor Connection Result:
 <br><b>Cannot query Tor's status.</b>
 <br>systemcheck reads Tor's bootstrap and circuit state through leaprun, but
 leaprun is not usable for this account, so whether Tor is connected cannot be
 determined.
 <br>
 <br>Details: <code>${leaprun_useable_result}</code></p>"
-   emit_message error "${MSG}"
-   EXIT_CODE="1"
-   cleanup "1"
-   ## `break` check_tor_bootstrap loop.
-   return 1
+  emit_message error "${MSG}"
+  EXIT_CODE="1"
+  cleanup "1"
+  ## `break` check_tor_bootstrap loop.
+  return 1
 }
 
 check_tor_bootstrap_sleep() {
-   sleep "${systemcheck_tor_bootstrap_between_attempts}" &
-   lastpid="$!"
-   wait "${lastpid}" || true
-   systemcheck_tor_bootstrap_waited_seconds="$(( systemcheck_tor_bootstrap_waited_seconds + systemcheck_tor_bootstrap_between_attempts ))"
+  sleep "${systemcheck_tor_bootstrap_between_attempts}" &
+  lastpid="$!"
+  wait "${lastpid}" || true
+  systemcheck_tor_bootstrap_waited_seconds="$(( systemcheck_tor_bootstrap_waited_seconds + systemcheck_tor_bootstrap_between_attempts ))"
 }
 
 check_tor_bootstrap_init() {
-   is_whole_number "${systemcheck_tor_bootstrap_waited_seconds:-}" || systemcheck_tor_bootstrap_waited_seconds="0"
-   is_whole_number "${systemcheck_tor_bootstrap_between_attempts:-}" || systemcheck_tor_bootstrap_between_attempts="2"
-   is_whole_number "${systemcheck_tor_bootstrap_wait_max:-}" || systemcheck_tor_bootstrap_wait_max="300"
-   is_whole_number "${systemcheck_tor_bootstrap_error_counter:-}" || systemcheck_tor_bootstrap_error_counter="0"
-   is_whole_number "${systemcheck_tor_bootstrap_error_max:-}" || systemcheck_tor_bootstrap_error_max="5"
-   [ -v started_tor_bootstrap_progress_bar ] || started_tor_bootstrap_progress_bar="0"
-   is_whole_number "${PROGRESS:-}" || PROGRESS=""
-   [ -v TOR_BOOTSTRAP_PERCENT_OLD ] || TOR_BOOTSTRAP_PERCENT_OLD=""
-   [ -v tor_bootstrap_in_progress_passive_popup_shown ] || tor_bootstrap_in_progress_passive_popup_shown=""
+  is_whole_number "${systemcheck_tor_bootstrap_waited_seconds:-}" || systemcheck_tor_bootstrap_waited_seconds="0"
+  is_whole_number "${systemcheck_tor_bootstrap_between_attempts:-}" || systemcheck_tor_bootstrap_between_attempts="2"
+  is_whole_number "${systemcheck_tor_bootstrap_wait_max:-}" || systemcheck_tor_bootstrap_wait_max="300"
+  is_whole_number "${systemcheck_tor_bootstrap_error_counter:-}" || systemcheck_tor_bootstrap_error_counter="0"
+  is_whole_number "${systemcheck_tor_bootstrap_error_max:-}" || systemcheck_tor_bootstrap_error_max="5"
+  [ -v started_tor_bootstrap_progress_bar ] || started_tor_bootstrap_progress_bar="0"
+  is_whole_number "${PROGRESS:-}" || PROGRESS=""
+  [ -v TOR_BOOTSTRAP_PERCENT_OLD ] || TOR_BOOTSTRAP_PERCENT_OLD=""
+  [ -v tor_bootstrap_in_progress_passive_popup_shown ] || tor_bootstrap_in_progress_passive_popup_shown=""
 
-   ## sets: check_bootstrap_privleap_action
-   ## sets: lastpid
-   ## sets: tor_bootstrap_percent
-   ## sets: tor_bootstrap_status
-   ## sets: tor_bootstrap_timeout_type
-   ## sets: tor_circuit_established
-   ## sets: tor_circuit_established_check_exit_code
-   ## sets: tor_circuit_established_word
-   source /usr/libexec/helper-scripts/tor_bootstrap_check.bsh
+  ## sets: check_bootstrap_privleap_action
+  ## sets: lastpid
+  ## sets: tor_bootstrap_percent
+  ## sets: tor_bootstrap_status
+  ## sets: tor_bootstrap_timeout_type
+  ## sets: tor_circuit_established
+  ## sets: tor_circuit_established_check_exit_code
+  ## sets: tor_circuit_established_word
+  source /usr/libexec/helper-scripts/tor_bootstrap_check.bsh
 
-   if [ "${vm_lower_case_short}" = "gateway" ] || [ "${vm_lower_case_short}" = "machine" ]; then
-      check_tor_bootstrap_status
-   fi
+  if [ "${vm_lower_case_short}" = "gateway" ] || [ "${vm_lower_case_short}" = "machine" ]; then
+    check_tor_bootstrap_status
+  fi
 
-   check_tor_circuit_established
+  check_tor_circuit_established
 
-   true "tor_bootstrap_percent: ${tor_bootstrap_percent}"
-   true "tor_bootstrap_status: ${tor_bootstrap_status}"
-   true "tor_circuit_established: ${tor_circuit_established}"
-   true "tor_circuit_established_check_exit_code: ${tor_circuit_established_check_exit_code}"
-   true "tor_circuit_established_word: ${tor_circuit_established_word}"
+  true "tor_bootstrap_percent: ${tor_bootstrap_percent}"
+  true "tor_bootstrap_status: ${tor_bootstrap_status}"
+  true "tor_circuit_established: ${tor_circuit_established}"
+  true "tor_circuit_established_check_exit_code: ${tor_circuit_established_check_exit_code}"
+  true "tor_circuit_established_word: ${tor_circuit_established_word}"
 
-   ## Debugging.
-   ## Simulating cases where tor_bootstrap_percent is 100 while
-   ## tor_circuit_established is 0.
-   #if [ "$systemcheck_tor_bootstrap_waited_seconds" -gt "10" ]; then
-      #true
-   #else
-      #tor_circuit_established="0"
-   #fi
+  ## Debugging.
+  ## Simulating cases where tor_bootstrap_percent is 100 while
+  ## tor_circuit_established is 0.
+  #if [ "$systemcheck_tor_bootstrap_waited_seconds" -gt "10" ]; then
+    #true
+  #else
+    #tor_circuit_established="0"
+  #fi
 
-   ## `timeout` returns:
-   ## - 124 if sigterm was sufficient
-   ## - 137 if needed to use kill.
+  ## `timeout` returns:
+  ## - 124 if sigterm was sufficient
+  ## - 137 if needed to use kill.
 
-   ## check_socks_port_open_test gets set by check_tor_socks_port_reachability,
-   ## which runs earlier.
+  ## check_socks_port_open_test gets set by check_tor_socks_port_reachability,
+  ## which runs earlier.
 
-   if [ "${VM}" = "Whonix-Workstation" ]; then
-      if [ "${tor_circuit_established}" = "1" ]; then
-         ## On the workstation we do not have access to tor_bootstrap_percent,
-         ## so assume it is 100 for code simplification purposes.
-         tor_bootstrap_percent="100"
-      else
-         tor_bootstrap_percent="0"
-      fi
-   fi
+  if [ "${VM}" = "Whonix-Workstation" ]; then
+    if [ "${tor_circuit_established}" = "1" ]; then
+      ## On the workstation we do not have access to tor_bootstrap_percent,
+      ## so assume it is 100 for code simplification purposes.
+      tor_bootstrap_percent="100"
+    else
+      tor_bootstrap_percent="0"
+    fi
+  fi
 
-   if [ -e /run/sdwdate/success ]; then
-      time_synchronization_status_word="success"
-      time_synchronization_status_notification="done"
-   elif [ -e /run/sdwdate/first_success ]; then
-      time_synchronization_status_word="first_success"
-      time_synchronization_status_notification="done"
-   elif [ -e /run/sdwdate/fail ]; then
-      time_synchronization_status_word="fail"
-      time_synchronization_status_notification="failed"
-   else
-      time_synchronization_status_word="pending"
-      time_synchronization_status_notification="not done"
-   fi
+  if [ -e /run/sdwdate/success ]; then
+    time_synchronization_status_word="success"
+    time_synchronization_status_notification="done"
+  elif [ -e /run/sdwdate/first_success ]; then
+    time_synchronization_status_word="first_success"
+    time_synchronization_status_notification="done"
+  elif [ -e /run/sdwdate/fail ]; then
+    time_synchronization_status_word="fail"
+    time_synchronization_status_notification="failed"
+  else
+    time_synchronization_status_word="pending"
+    time_synchronization_status_notification="not done"
+  fi
 
-   if [ -e /run/sdwdate/msg ]; then
-      time_synchronization_msg="$(cat /run/sdwdate/msg)" || true
-      time_synchronization_msg="$(sanitize-string -- 255 "${time_synchronization_msg}")"
-   fi
+  if [ -e /run/sdwdate/msg ]; then
+    time_synchronization_msg="$(cat /run/sdwdate/msg)" || true
+    time_synchronization_msg="$(sanitize-string -- 255 "${time_synchronization_msg}")"
+  fi
 
-   if [ "${time_synchronization_msg}" = "" ]; then
-      time_synchronization_msg="nothing yet."
-   fi
+  if [ "${time_synchronization_msg}" = "" ]; then
+    time_synchronization_msg="nothing yet."
+  fi
 
-   if [ -e /run/whonix_firewall/consecutive_run.status ]; then
-      whonix_firewall_status_word="consecutive_run"
-      whonix_firewall_status_notification="consecutive run after boot"
-   elif [ -e /run/whonix_firewall/first_run_current_boot.status ]; then
-      whonix_firewall_status_word="first_run_current_boot"
-      whonix_firewall_status_notification="first run after boot"
-   else
-      whonix_firewall_status_word="pending"
-      ## Every emitted "whonix_firewall status:" line needs a value; without
-      ## this the pending branch renders a dangling empty label.
-      whonix_firewall_status_notification="pending (no run recorded yet)"
-   fi
+  if [ -e /run/whonix_firewall/consecutive_run.status ]; then
+    whonix_firewall_status_word="consecutive_run"
+    whonix_firewall_status_notification="consecutive run after boot"
+  elif [ -e /run/whonix_firewall/first_run_current_boot.status ]; then
+    whonix_firewall_status_word="first_run_current_boot"
+    whonix_firewall_status_notification="first run after boot"
+  else
+    whonix_firewall_status_word="pending"
+    ## Every emitted "whonix_firewall status:" line needs a value; without
+    ## this the pending branch renders a dangling empty label.
+    whonix_firewall_status_notification="pending (no run recorded yet)"
+  fi
 
-   ## Read sdwdate's own last onion-time-pre-script report rather than running
-   ## the script here, so we don't trigger clock corrections and other side
-   ## effects.
-   onion_time_pre_script_output=""
-   if [ -f /run/sdwdate/preparation_output ]; then
-      onion_time_pre_script_output="$(cat /run/sdwdate/preparation_output)" || true
-   fi
-   if [ "${onion_time_pre_script_output}" = "" ]; then
-      onion_time_pre_script_output="onion-time-pre-script has not reported yet."
-   fi
-   onion_time_pre_script_output="$(sanitize-string -- 8192 "${onion_time_pre_script_output}")"
-   onion_time_pre_script_output="$(br_add "${onion_time_pre_script_output}")"
+  ## Read sdwdate's own last onion-time-pre-script report rather than running
+  ## the script here, so we don't trigger clock corrections and other side
+  ## effects.
+  onion_time_pre_script_output=""
+  if [ -f /run/sdwdate/preparation_output ]; then
+    onion_time_pre_script_output="$(cat /run/sdwdate/preparation_output)" || true
+  fi
+  if [ "${onion_time_pre_script_output}" = "" ]; then
+    onion_time_pre_script_output="onion-time-pre-script has not reported yet."
+  fi
+  onion_time_pre_script_output="$(sanitize-string -- 8192 "${onion_time_pre_script_output}")"
+  onion_time_pre_script_output="$(br_add "${onion_time_pre_script_output}")"
 
-   return 0
+  return 0
 }
 
 check_tor_bootstrap_grace() {
-   if [ "${tor_circuit_established_check_exit_code}" = "255" ] || [ "${tor_circuit_established_check_exit_code}" = "124" ] || [ "${tor_circuit_established_check_exit_code}" = "137" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if [ "${tor_circuit_established_check_exit_code}" = "255" ] \
+    || [ "${tor_circuit_established_check_exit_code}" = "124" ] \
+    || [ "${tor_circuit_established_check_exit_code}" = "137" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   systemcheck_tor_bootstrap_error_counter="$(( systemcheck_tor_bootstrap_error_counter + 1 ))"
-   if [ "${systemcheck_tor_bootstrap_error_counter}" -ge "${systemcheck_tor_bootstrap_error_max}" ]; then
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   else
-      local MSG="<p>Tor Connection Result:
+  systemcheck_tor_bootstrap_error_counter="$(( systemcheck_tor_bootstrap_error_counter + 1 ))"
+  if [ "${systemcheck_tor_bootstrap_error_counter}" -ge "${systemcheck_tor_bootstrap_error_max}" ]; then
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  else
+    local MSG="<p>Tor Connection Result:
 Tor's Control Port could not be reached. Attempt ${systemcheck_tor_bootstrap_error_counter} of ${systemcheck_tor_bootstrap_error_max}. Could be temporary due to a Tor restart. Trying again...
 </p>"
-      ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}" --done
+    ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}" --done
 
-      check_tor_bootstrap_sleep
+    check_tor_bootstrap_sleep
 
-      ## `continue` check_tor_bootstrap loop. Restart loop from the beginning.
-      return 1
-   fi
+    ## `continue` check_tor_bootstrap loop. Restart loop from the beginning.
+    return 1
+  fi
 }
 
 check_tor_bootstrap_known_failure_cases() {
-   ## 255 Tor Control Port could not be reached.
-   ## 277 Variable check_bootstrap_helper_script_output is empty.
-   ## 124 if sigterm was sufficient.
-   ## 137 if needed to use kill.
-   if \
-   [ "${tor_circuit_established_check_exit_code}" = "255" ] || \
-   [ "${tor_circuit_established_check_exit_code}" = "277" ] || \
-   [ "${tor_circuit_established_check_exit_code}" = "124" ] || \
-   [ "${tor_circuit_established_check_exit_code}" = "137" ]
-   then
-      true "tor_circuit_established_check_exit_code: ${tor_circuit_established_check_exit_code}"
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  ## 255 Tor Control Port could not be reached.
+  ## 277 Variable check_bootstrap_helper_script_output is empty.
+  ## 124 if sigterm was sufficient.
+  ## 137 if needed to use kill.
+  if \
+  [ "${tor_circuit_established_check_exit_code}" = "255" ] || \
+  [ "${tor_circuit_established_check_exit_code}" = "277" ] || \
+  [ "${tor_circuit_established_check_exit_code}" = "124" ] || \
+  [ "${tor_circuit_established_check_exit_code}" = "137" ]
+  then
+    true "tor_circuit_established_check_exit_code: ${tor_circuit_established_check_exit_code}"
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   if [ "${VM}" = "Whonix-Gateway" ]; then
-      local MSG="<p>Tor Connection Result:
+  if [ "${VM}" = "Whonix-Gateway" ]; then
+    local MSG="<p>Tor Connection Result:
 <br>Tor's Control Port could not be reached!
 <br>
 <br>Please report this ${PROJECT_NAME} bug!
@@ -240,15 +242,12 @@ check_tor_bootstrap_known_failure_cases() {
 <br>(tor_bootstrap_status: ${tor_bootstrap_status})
 <br>(check_socks_port_open_test: ${check_socks_port_open_test})
 <br>(Tor Circuit: ${tor_circuit_established_word})</p>"
-   elif [ "${VM}" = "Whonix-Workstation" ]; then
-      ## Default empty so the unconditional read below survives nounset when
-      ## qubes_detected=true (on Qubes each Whonix-Workstation is network-isolated,
-      ## so the multiple-WS hint does not apply and stays omitted).
-      local multiple_whonix_ws_msg=""
-      if [ "${qubes_detected}" = "false" ]; then
-         multiple_whonix_ws_msg="<br>- If you're running multiple Whonix-Workstations simultaneously, confirm that separate IP addresses are configured (see <a href=${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations>${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations</a>)."
-      fi
-      local MSG="<p>Tor Connection Result:
+  elif [ "${VM}" = "Whonix-Workstation" ]; then
+    local multiple_whonix_ws_msg=""
+    if [ "${qubes_detected}" = "false" ]; then
+      multiple_whonix_ws_msg="<br>- If you're running multiple Whonix-Workstations simultaneously, confirm that separate IP addresses are configured (see <a href=${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations>${PROJECT_HOMEPAGE}/wiki/Multiple_Whonix-Workstations</a>)."
+    fi
+    local MSG="<p>Tor Connection Result:
 <br>Tor's Control Port could not be reached!
 <br>
 <br>Troubleshooting:
@@ -263,8 +262,8 @@ ${multiple_whonix_ws_msg}
 <br>(tor_bootstrap_status: ${tor_bootstrap_status})
 <br>(check_socks_port_open_test: ${check_socks_port_open_test})
 <br>(Tor Circuit: ${tor_circuit_established_word})</p>"
-   else
-      local MSG="<p>Tor Connection Result:
+  else
+    local MSG="<p>Tor Connection Result:
 <br>Tor's Control Port could not be reached!
 <br>
 <br>Troubleshooting:
@@ -277,210 +276,210 @@ ${multiple_whonix_ws_msg}
 <br>(tor_bootstrap_status: ${tor_bootstrap_status})
 <br>(check_socks_port_open_test: ${check_socks_port_open_test})
 <br>(Tor Circuit: ${tor_circuit_established_word})</p>"
-   fi
-   if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-   fi
-   emit_message error "${MSG}"
-   EXIT_CODE="1"
-   cleanup "1"
-   ## `break` check_tor_bootstrap loop.
-   return 1
+  fi
+  if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
+  fi
+  emit_message error "${MSG}"
+  EXIT_CODE="1"
+  cleanup "1"
+  ## `break` check_tor_bootstrap loop.
+  return 1
 }
 
 check_tor_bootstrap_unknown_failure_cases() {
-   if \
-   [ "${tor_circuit_established_check_exit_code}" = "" ] || \
-   [ "${tor_circuit_established_check_exit_code}" -gt "100" ] || \
-   [ "${tor_circuit_established_check_exit_code}" -lt "0" ]
-   then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if \
+  [ "${tor_circuit_established_check_exit_code}" = "" ] || \
+  [ "${tor_circuit_established_check_exit_code}" -gt "100" ] || \
+  [ "${tor_circuit_established_check_exit_code}" -lt "0" ]
+  then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   local MSG="<p>Tor Connection Result:
+  local MSG="<p>Tor Connection Result:
 <br>${check_bootstrap_privleap_action} ERROR:
 <br>tor_circuit_established_check_exit_code: ${tor_circuit_established_check_exit_code}
 <br>(tor_bootstrap_status: ${tor_bootstrap_status})
 <br>(check_socks_port_open_test: ${check_socks_port_open_test})
 <br>(Tor Circuit: ${tor_circuit_established_word})
 <br>Please report this ${PROJECT_NAME} usability bug! (Not a security bug.)</p>"
-   if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-   fi
-   emit_message error "${MSG}"
-   EXIT_CODE="1"
-   cleanup "1"
-   ## `break` check_tor_bootstrap loop.
-   return 1
+  if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
+  fi
+  emit_message error "${MSG}"
+  EXIT_CODE="1"
+  cleanup "1"
+  ## `break` check_tor_bootstrap loop.
+  return 1
 }
 
 check_tor_bootstrap_stop_when_bootstrap_done() {
-   ## For testing.
-   #if [ "$systemcheck_tor_bootstrap_waited_seconds" -lt "10" ]; then
-      #tor_bootstrap_percent="$(( 5 + ${#RANDOM} ))"
-   #fi
+  ## For testing.
+  #if [ "$systemcheck_tor_bootstrap_waited_seconds" -lt "10" ]; then
+    #tor_bootstrap_percent="$(( 5 + ${#RANDOM} ))"
+  #fi
 
-   if [ "${tor_bootstrap_percent}" = "100" ] && [ "${tor_circuit_established}" = "1" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if [ "${tor_bootstrap_percent}" = "100" ] && [ "${tor_circuit_established}" = "1" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   if [ "${time_synchronization_status_word}" = "first_success" ] || [ "${time_synchronization_status_word}" = "success" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if [ "${time_synchronization_status_word}" = "first_success" ] || [ "${time_synchronization_status_word}" = "success" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   local MSG="<p>Tor Connection Result: ${status_ok}
+  local MSG="<p>Tor Connection Result: ${status_ok}
 <br>tor_bootstrap_status: <code>${tor_bootstrap_status}</code>
 <br>Tor Circuit: <code>${tor_circuit_established_word}</code></p>"
-   run_if_verbose emit_message info "${MSG}"
+  run_if_verbose emit_message info "${MSG}"
 
-   local MSG="<p>Time Synchronization Result: ${status_ok}
+  local MSG="<p>Time Synchronization Result: ${status_ok}
 <br>Time synchronization status: <code>${time_synchronization_status_word}</code>
 <br>sdwdate reports: <code>${time_synchronization_msg}</code>
 <br>whonix_firewall status: <code>${whonix_firewall_status_notification}</code>
 <br>onion-time-pre-script reports: <code>${onion_time_pre_script_output}</code></p>"
-   run_if_verbose emit_message info "${MSG}"
+  run_if_verbose emit_message info "${MSG}"
 
-   local MSG="<p>Connected to Tor.</p>"
+  local MSG="<p>Connected to Tor.</p>"
 
-   if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-   fi
-   ${output_x} "${output_opts[@]}" --passivepopupqueuex --passivepopupqueuextitle "${passive_popup_title}" --typex "info" --message "${MSG}" --done
-   ${output_cli} "${output_opts[@]}" --waitmessagecli --typecli "info" --message "${MSG}" --done
-   ## `break` check_tor_bootstrap loop.
-   return 1
+  if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
+  fi
+  ${output_x} "${output_opts[@]}" --passivepopupqueuex --passivepopupqueuextitle "${passive_popup_title}" --typex "info" --message "${MSG}" --done
+  ${output_cli} "${output_opts[@]}" --waitmessagecli --typecli "info" --message "${MSG}" --done
+  ## `break` check_tor_bootstrap loop.
+  return 1
 }
 
 check_tor_bootstrap_show_wait_notification_maybe() {
-   if [ "${systemcheck_tor_bootstrap_waited_seconds}" -lt "1" ]; then
-      return 0
-   fi
+  if [ "${systemcheck_tor_bootstrap_waited_seconds}" -lt "1" ]; then
+    return 0
+  fi
 
-   if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
-      return 0
-   fi
+  if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
+    return 0
+  fi
 
-   if [ "${tor_bootstrap_in_progress_passive_popup_shown}" = "true" ]; then
-      return 0
-   fi
+  if [ "${tor_bootstrap_in_progress_passive_popup_shown}" = "true" ]; then
+    return 0
+  fi
 
-   started_tor_bootstrap_progress_bar="1"
-   ## Waited for more than 5 seconds.
-   progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
-   local MSG="<p>Tor Bootstrap Test: Waiting for Tor Connection... (Will take up to ${systemcheck_tor_bootstrap_wait_max} seconds.)</p>"
-   ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
-   return 0
+  started_tor_bootstrap_progress_bar="1"
+  ## Waited for more than 5 seconds.
+  progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
+  local MSG="<p>Tor Bootstrap Test: Waiting for Tor Connection... (Will take up to ${systemcheck_tor_bootstrap_wait_max} seconds.)</p>"
+  ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
+  return 0
 }
 
 check_tor_bootstrap_wait_longer_maybe() {
-   if [ "${systemcheck_tor_bootstrap_waited_seconds}" -lt "${systemcheck_tor_bootstrap_wait_max}" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
-   if \
-      [ "${tor_bootstrap_percent}" -lt "100" ] || \
-      [ "${tor_circuit_established}" = "0" ] || \
-      [ "${time_synchronization_status_word}" = "timeout" ] || \
-      [ "${time_synchronization_status_word}" = "pending" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if [ "${systemcheck_tor_bootstrap_waited_seconds}" -lt "${systemcheck_tor_bootstrap_wait_max}" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
+  if \
+    [ "${tor_bootstrap_percent}" -lt "100" ] || \
+    [ "${tor_circuit_established}" = "0" ] || \
+    [ "${time_synchronization_status_word}" = "timeout" ] || \
+    [ "${time_synchronization_status_word}" = "pending" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   if [ "${PROGRESS}" = "" ]; then
-      PROGRESS="5"
-   fi
-   PROGRESS="$(( PROGRESS + 1 ))"
-   if [ "${PROGRESS}" -ge "100" ]; then
-      PROGRESS="6"
-   fi
+  if [ "${PROGRESS}" = "" ]; then
+    PROGRESS="5"
+  fi
+  PROGRESS="$(( PROGRESS + 1 ))"
+  if [ "${PROGRESS}" -ge "100" ]; then
+    PROGRESS="6"
+  fi
 
-   if [ "${TOR_BOOTSTRAP_PERCENT_OLD}" = "" ]; then
-      TOR_BOOTSTRAP_PERCENT_OLD="${tor_bootstrap_percent}"
-   fi
+  if [ "${TOR_BOOTSTRAP_PERCENT_OLD}" = "" ]; then
+    TOR_BOOTSTRAP_PERCENT_OLD="${tor_bootstrap_percent}"
+  fi
 
-   local progress_made_text
-   if [ "${TOR_BOOTSTRAP_PERCENT_OLD}" = "${tor_bootstrap_percent}" ]; then
-      ## no progress has been made
-      progress_made_text=""
-   else
-      progress_made_text="| Progress has been made."
-   fi
+  local progress_made_text
+  if [ "${TOR_BOOTSTRAP_PERCENT_OLD}" = "${tor_bootstrap_percent}" ]; then
+    ## no progress has been made
+    progress_made_text=""
+  else
+    progress_made_text="| Progress has been made."
+  fi
 
-   if [ "${VM}" = "Whonix-Gateway" ]; then
-      local MSG="<p>Tor Connection Result:
+  if [ "${VM}" = "Whonix-Gateway" ]; then
+    local MSG="<p>Tor Connection Result:
 - Connecting for ${systemcheck_tor_bootstrap_waited_seconds} seconds. | ${tor_bootstrap_percent} % done. ${progress_made_text}
 - Tor Circuit: ${tor_circuit_established_word}.
 - Tor reports: ${tor_bootstrap_status}
 - Timesync status: ${time_synchronization_status_notification}.
 - sdwdate reports: ${time_synchronization_msg}
 - onion-time-pre-script reports: <code>${onion_time_pre_script_output}</code></p>"
-   else
-      local MSG="<p>Tor Connection Result:
+  else
+    local MSG="<p>Tor Connection Result:
 - Connecting for ${systemcheck_tor_bootstrap_waited_seconds} seconds.
 - Tor Circuit: ${tor_circuit_established_word}.
 - Timesync status: ${time_synchronization_status_notification}.
 - sdwdate reports: ${time_synchronization_msg}
 - onion-time-pre-script reports: <code>${onion_time_pre_script_output}</code></p>"
-   fi
+  fi
 
-   TOR_BOOTSTRAP_PERCENT_OLD="${tor_bootstrap_percent}"
+  TOR_BOOTSTRAP_PERCENT_OLD="${tor_bootstrap_percent}"
 
-   ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}" --done
+  ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}" --done
 
-   if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "${PROGRESS}"
-   fi
+  if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "${PROGRESS}"
+  fi
 
-   check_tor_bootstrap_sleep
+  check_tor_bootstrap_sleep
 
-   ## `continue` check_tor_bootstrap loop. Restart loop from the beginning.
-   return 1
+  ## `continue` check_tor_bootstrap loop. Restart loop from the beginning.
+  return 1
 }
 
 check_tor_bootstrap_give_up_on_connection_issue_maybe() {
-   if [ "${systemcheck_tor_bootstrap_waited_seconds}" -ge "${systemcheck_tor_bootstrap_wait_max}" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if [ "${systemcheck_tor_bootstrap_waited_seconds}" -ge "${systemcheck_tor_bootstrap_wait_max}" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   if [ "${tor_circuit_established}" = "0" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if [ "${tor_circuit_established}" = "0" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   if [ "${tor_circuit_established}" = "0" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  if [ "${tor_circuit_established}" = "0" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   if [ "${VM}" = "Whonix-Gateway" ]; then
-      check_anondate_do
-      ## sets: anondate_issue
-      ## sets: anondate_recommendation
-      ## sets: anondate_debugging_information
-   fi
+  if [ "${VM}" = "Whonix-Gateway" ]; then
+    check_anondate_do
+    ## sets: anondate_issue
+    ## sets: anondate_recommendation
+    ## sets: anondate_debugging_information
+  fi
 
-   if [ "${VM}" = "Whonix-Gateway" ]; then
-      local MSG="<p>Tor Connection Result:
+  if [ "${VM}" = "Whonix-Gateway" ]; then
+    local MSG="<p>Tor Connection Result:
 <br><b>systemcheck gave up waiting.</b>
 <br>Tor Circuit: ${tor_circuit_established_word}
 <br>Connection ${tor_bootstrap_percent} % done. Tor reports: <code>${tor_bootstrap_status}</code></p>
@@ -513,8 +512,8 @@ you will need them for Whonix as well.</p>
 <blockquote>${start_menu_instructions_system_first_part} Nyx</blockquote>
 or in Terminal: <code>nyx</code></p>
 ${anondate_debugging_information}"
-   elif [ "${VM}" = "Whonix-Workstation" ]; then
-      local MSG="<p>Tor Connection Result:
+  elif [ "${VM}" = "Whonix-Workstation" ]; then
+    local MSG="<p>Tor Connection Result:
 <br>systemcheck gave up waiting.
 <br>Tor Circuit: <code>${tor_circuit_established_word}</code></p>
 
@@ -534,8 +533,8 @@ ${anondate_debugging_information}"
 <p>2)
 <br>Run systemcheck on Whonix-Gateway as well.</p>"
 
-   elif [ "${VM}" = "machine" ]; then
-      local MSG="<p>Tor Connection Result:
+  elif [ "${VM}" = "machine" ]; then
+    local MSG="<p>Tor Connection Result:
 <br><b>systemcheck gave up waiting.</b>
 <br>Tor Circuit: ${tor_circuit_established_word}
 <br>Connection ${tor_bootstrap_percent} % done. Tor reports: <code>${tor_bootstrap_status}</code></p>
@@ -568,57 +567,57 @@ you will need them for system Tor as well.</p>
 <blockquote>${start_menu_instructions_system_first_part} Nyx</blockquote>
 or in Terminal: <code>nyx</code></p>
 ${anondate_debugging_information}"
-   else
-      local MSG="${FUNCNAME[0]}: Machine detection failed. Please report this ${PROJECT_NAME} bug!"
-   fi
+  else
+    local MSG="${FUNCNAME[0]}: Machine detection failed. Please report this ${PROJECT_NAME} bug!"
+  fi
 
-   if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-   fi
-   emit_message error "${MSG}"
-   EXIT_CODE="1"
-   cleanup "1"
-   ## `break` check_tor_bootstrap loop.
-   return 1
+  if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
+  fi
+  emit_message error "${MSG}"
+  EXIT_CODE="1"
+  cleanup "1"
+  ## `break` check_tor_bootstrap loop.
+  return 1
 }
 
 check_tor_bootstrap_give_up_on_timesync_issue_maybe() {
-   local sdwdate_wait
+  local sdwdate_wait
 
-   if [ ! "${tor_circuit_established}" = "1" ]; then
+  if [ ! "${tor_circuit_established}" = "1" ]; then
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
+
+  if [ "${time_synchronization_status_word}" = "fail" ]; then
+    true
+    sdwdate_wait=""
+    ## No need to wait if time_synchronization_status_word is already set to 'fail'.
+  else
+    ## Wait maybe.
+    if [ "${systemcheck_tor_bootstrap_waited_seconds}" -ge "${systemcheck_tor_bootstrap_wait_max}" ]; then
+      ## Waited long enough. Go on with this function.
+      true
+      sdwdate_wait="- sdwdate will need a few more moments for fetching the time."
+    else
+      ## Did not wait long enough yet.
       ## Keep check_tor_bootstrap loop running. Go to next function in loop.
       return 0
-   fi
+    fi
+  fi
 
-   if [ "${time_synchronization_status_word}" = "fail" ]; then
-      true
-      sdwdate_wait=""
-      ## No need to wait if time_synchronization_status_word is already set to 'fail'.
-   else
-      ## Wait maybe.
-      if [ "${systemcheck_tor_bootstrap_waited_seconds}" -ge "${systemcheck_tor_bootstrap_wait_max}" ]; then
-         ## Waited long enough. Go on with this function.
-         true
-         sdwdate_wait="- sdwdate will need a few more moments for fetching the time."
-      else
-         ## Did not wait long enough yet.
-         ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-         return 0
-      fi
-   fi
+  if [ "${time_synchronization_status_word}" = "pending" ] || [ "${time_synchronization_status_word}" = "fail" ]; then
+    true
+  else
+    ## Keep check_tor_bootstrap loop running. Go to next function in loop.
+    return 0
+  fi
 
-   if [ "${time_synchronization_status_word}" = "pending" ] || [ "${time_synchronization_status_word}" = "fail" ]; then
-      true
-   else
-      ## Keep check_tor_bootstrap loop running. Go to next function in loop.
-      return 0
-   fi
+  local if_you_know_what_you_are_doing_msg
+  if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
 
-   local if_you_know_what_you_are_doing_msg
-   if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
-
-   if [ "${whonix_firewall_status_word}" = "consecutive_run" ]; then
-      local MSG="<p>Time Synchronization Result:
+  if [ "${whonix_firewall_status_word}" = "consecutive_run" ]; then
+    local MSG="<p>Time Synchronization Result:
 <br><b>systemcheck gave up waiting.</b>
 <br>
 <br>Time synchronization status: <code>${time_synchronization_status_word}</code>
@@ -632,10 +631,10 @@ check_tor_bootstrap_give_up_on_timesync_issue_maybe() {
 <br>
 <br>Apparently you have already reloaded Whonix-Firewall.
 </p>"
-   else
-      local remediation
-      remediation="$(remediation_instructions "systemctl restart sdwdate")"
-      local MSG="<p>Time Synchronization Result:
+  else
+    local remediation
+    remediation="$(remediation_instructions "systemctl restart sdwdate")"
+    local MSG="<p>Time Synchronization Result:
 <br><b>systemcheck gave up waiting.</b>
 <br>
 <br>Time synchronization status: <code>${time_synchronization_status_word}</code>
@@ -667,26 +666,26 @@ or in Terminal: <code>systemcheck</code>
 <br>2. Use the manual clock setting tool. <blockquote><code>sudo --set-home clock-random-manual-gui</code></blockquote>
 3. Simulate sdwdate success. <blockquote><code>sudo -u sdwdate touch /run/sdwdate/first_success</code></blockquote>
 4. Rerun systemcheck.</p>"
-   fi
+  fi
 
-   if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-   fi
-   emit_message error "${MSG}"
+  if [ "${started_tor_bootstrap_progress_bar}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
+  fi
+  emit_message error "${MSG}"
 
-   if [ "${whonix_firewall_status_word}" = "consecutive_run" ]; then
-      ## `break` check_tor_bootstrap loop.
-      return 1
-   else
-      EXIT_CODE="1"
-      cleanup "1"
-      ## `break` check_tor_bootstrap loop.
-      return 1
-   fi
+  if [ "${whonix_firewall_status_word}" = "consecutive_run" ]; then
+    ## `break` check_tor_bootstrap loop.
+    return 1
+  else
+    EXIT_CODE="1"
+    cleanup "1"
+    ## `break` check_tor_bootstrap loop.
+    return 1
+  fi
 }
 
 check_tor_bootstrap_script_error() {
-   error_handler "<p>(Tor Connection Result:)
+  error_handler "<p>(Tor Connection Result:)
 <br>(Technical information:)
 <br>(tor_bootstrap_percent: <code>${tor_bootstrap_percent}</code>)
 <br>(tor_circuit_established: <code>${tor_circuit_established}</code>)
@@ -709,6 +708,6 @@ check_tor_bootstrap_script_error() {
 <br>(anondate_debugging_information: ${anondate_debugging_information})
 </p>"
 
-   ## `break` check_tor_bootstrap loop.
-   return 1
+  ## `break` check_tor_bootstrap loop.
+  return 1
 }

@@ -47,27 +47,18 @@ which are important for security.
 
   * --allow-unconfined
 
-    Run even when the W^X/seccomp self-sandbox cannot be set up because
-    `systemd-run` is not installed or the per-user systemd manager is
-    unavailable (e.g. as root, over ssh without a login session, or in a minimal
-    container). By default `systemcheck` refuses in that case rather than run
-    unconfined. The sandbox is defense-in-depth; `systemcheck` processes no
-    untrusted input, so running unconfined is a hardening regression, not a
-    direct exploit path. This permits an unconfined run ONLY for those
-    preconditions (missing `systemd-run` or an unavailable manager); it does NOT
-    cover a failure to START the confined unit once confinement is otherwise
-    possible -- such a run exits with the `systemd-run` error status and performs
-    no checks. When confinement is possible it is still applied. To disable the
-    sandbox unconditionally, use `SYSTEMCHECK_CONFINE=0` (see ENVIRONMENT).
+    Run even when self-sandboxing cannot be set up because `systemd-run` is not
+    installed or the per-user systemd manager is unavailable. Note that if it
+    is possible for systemcheck to sandbox itself, it will still do so even if
+    this option is specified. To disable the sandbox unconditionally, use
+    `SYSTEMCHECK_CONFINE=false` (see ENVIRONMENT).
 
 ## ENVIRONMENT
 
   * SYSTEMCHECK_CONFINE
 
-    Set to `0` to skip the W^X/seccomp self-sandbox entirely, even when
-    confinement is possible. Broader than `--allow-unconfined`, which only permits
-    an unconfined run when `systemd-run` or the per-user systemd manager is
-    unavailable. Unset or any other value keeps confinement on.
+    Set to `false` to skip self-sandboxing entirely, even when confinement is
+    possible.
 
 ## EXIT CODES
 0 Success or canceled via GUI cancel button.

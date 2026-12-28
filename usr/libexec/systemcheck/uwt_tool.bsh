@@ -13,13 +13,13 @@
 ## which is the case on a default Whonix installation
 
 if has curl.anondist-orig ; then
-   CURL=curl.anondist-orig
+  CURL=curl.anondist-orig
 else
-   CURL=curl
+  CURL=curl
 fi
 
 if has apt-get.anondist-orig ; then
-   APT_GET=apt-get.anondist-orig
+  APT_GET=apt-get.anondist-orig
 else
-   APT_GET=apt-get
+  APT_GET=apt-get
 fi

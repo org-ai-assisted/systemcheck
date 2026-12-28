@@ -28,291 +28,238 @@ systemcheck_autostart_functions+=" cleanup "
 ## success/result lines so users get one unmistakable, consistent indicator.
 status_ok='<font color="green">OK.</font>'
 
-## --- Trusted ownership facts (FS-confinement root-unmap workaround) ---
-## systemcheck's checks run inside a mount user namespace (hardening.conf) that
-## UNMAPS root: a direct 'stat' there shows every root-owned path as the overflow
-## uid (nobody), so an in-process ownership check (check_tempdir, check_su_access,
-## check_warrant_canary) false-fails on a healthy system. The UNCONFINED privleapd
-## (leaprun trusted-path-facts) stats the fixed security-critical path set OUTSIDE
-## that namespace and returns the real on-disk owner. Mode (%a) is NOT distorted,
-## but rides the same source so every ownership check reads one consistent place.
-declare -gA systemcheck_trusted_facts=()
-systemcheck_trusted_facts_loaded="0"
+declare -gA critical_path_map=()
+critical_path_map_loaded='false'
 
-systemcheck_load_trusted_facts() {
-   ## Lazily populate systemcheck_trusted_facts (path -> "%U\t%u\t%G\t%g\t%a"). A
-   ## failed leaprun leaves the cache empty; the accessor then signals unavailable
-   ## rather than fall through to a direct stat (which would reintroduce the
-   ## root-unmap false result under confinement).
-   [ "${systemcheck_trusted_facts_loaded}" = "1" ] && return 0
-   systemcheck_trusted_facts_loaded="1"
-   local out path rest
-   out="$(leaprun trusted-path-facts 2>/dev/null)" || return 0
-   while IFS=$'\t' read -r path rest; do
-      [ -n "${path}" ] || continue
-      systemcheck_trusted_facts["${path}"]="${rest}"
-   done <<< "${out}"
+## When sandboxed, we cannot stat paths ourselves, so we use a leaprun
+## action to do it for us and then look up stat results from a map as needed.
+systemcheck_load_critical_path_map() {
+  [ "${critical_path_map_loaded}" = 'true' ] && return 0
+  critical_path_map_loaded='true'
+  local out path rest
+  out="$(leaprun stat-critical-paths 2>/dev/null)" || return 0
+  while IFS=$'\t' read -r path rest; do
+    [ -n "${path}" ] || continue
+    critical_path_map["${path}"]="${rest}"
+  done <<< "${out}"
 }
 
-systemcheck_stat_trusted() {
-   ## Set st_owner/st_uid/st_group/st_gid/st_mode for $1. Under confinement
-   ## (SYSTEMCHECK_HARDENED=1) read the UNCONFINED privleapd facts; otherwise a
-   ## direct stat is correct (no namespace). Return 1 if the path is missing or
-   ## the trusted facts are unavailable, so the caller reports indeterminate --
-   ## never a false pass/fail.
-   local path="${1}" fact out
-   st_owner="" ; st_uid="" ; st_group="" ; st_gid="" ; st_mode=""
-   if [ "${SYSTEMCHECK_HARDENED:-}" = "1" ]; then
-      systemcheck_load_trusted_facts
-      fact="${systemcheck_trusted_facts[${path}]:-}"
-      [ -n "${fact}" ] || return 1
-      [ "${fact}" = "MISSING" ] && return 1
-      IFS=$'\t' read -r st_owner st_uid st_group st_gid st_mode <<< "${fact}"
-      return 0
-   fi
-   out="$(stat --format='%U'$'\t''%u'$'\t''%G'$'\t''%g'$'\t''%a' -- "${path}" 2>/dev/null)" || return 1
-   IFS=$'\t' read -r st_owner st_uid st_group st_gid st_mode <<< "${out}"
-   return 0
+systemcheck_stat_critical() {
+  local path="${1}" critical_path_info
+  st_owner=""
+  st_uid=""
+  st_group=""
+  st_gid=""
+  st_mode=""
+  if [ "${SYSTEMCHECK_HARDENED:-false}" = 'true' ]; then
+    systemcheck_load_critical_path_map
+    critical_path_info="${critical_path_map[${path}]:-}"
+    [ -n "${critical_path_info}" ] || return 1
+    [ "${critical_path_info}" = "MISSING" ] && return 1
+  else
+    critical_path_info="$(stat --format='%U'$'\t''%u'$'\t''%G'$'\t''%g'$'\t''%a' -- "${path}" 2>/dev/null)" || return 1
+  fi
+  IFS=$'\t' read -r st_owner st_uid st_group st_gid st_mode <<< "${critical_path_info}"
+  return 0
 }
 
 run_if_verbose() {
-   if [ "${verbose}" -ge "1" ]; then
-      "$@"
-   fi
+  if [ "${verbose}" -ge "1" ]; then
+    "$@"
+  fi
 }
 
-## Drop --ignore-failed-unit units (systemcheck_ignore_failed_units_cli) from a
-## failed-units listing; echo the filtered text, '' when only whitespace remains
-## so callers can test emptiness. Mostly useful for CI. Each caller reads its own
-## unit list first. Shared by check_services and check_system_ready.
 systemcheck_drop_ignored_failed_units() {
-   local text ignore_unit
-   text="$1"
-   if [ -z "${systemcheck_ignore_failed_units_cli:-}" ]; then
-      printf '%s' "${text}"
-      return 0
-   fi
-   # shellcheck disable=SC2086
-   for ignore_unit in ${systemcheck_ignore_failed_units_cli}; do
-      text="$(printf '%s\n' "${text}" | grep --invert-match --fixed-strings -- "${ignore_unit}" || true)"
-   done
-   if [[ "${text}" =~ ^[[:space:]]*$ ]]; then
-      text=""
-   fi
-   printf '%s' "${text}"
+  local text ignore_unit
+  text="$1"
+  if [ -z "${systemcheck_ignore_failed_units_cli:-}" ]; then
+    printf '%s' "${text}"
+    return 0
+  fi
+  # shellcheck disable=SC2086
+  for ignore_unit in ${systemcheck_ignore_failed_units_cli}; do
+    ## FIXME: This will omit units that shouldn't be omitted if one of their
+    ## descriptions contains the name of an omitted unit.
+    text="$(printf '%s\n' "${text}" | grep --invert-match --fixed-strings -- "${ignore_unit}" || true)"
+  done
+  if [[ "${text}" =~ ^[[:space:]]*$ ]]; then
+    text=""
+  fi
+  printf '%s' "${text}"
 }
 
 ## Returns true if the only reason the system is degraded by
 ## systemd-modules-load is because 'tirdad' couldn't load under Secure Boot.
 systemcheck_modules_load_degrade_is_tirdad_sb_only() {
-   local systemctl_units_json systemctl_unit_status_str \
-      systemctl_unit_status_list systemctl_unit_status_line unit_name \
-      unit_status sb_rc modules_load_fail_str modules_load_fail_list \
-      failed_module_name rejected_module_count systemd_modules_load_present
+  local systemctl_units_json systemctl_unit_status_str \
+    systemctl_unit_status_list systemctl_unit_status_line unit_name \
+    unit_status sb_rc modules_load_fail_str modules_load_fail_list \
+    failed_module_name rejected_module_count systemd_modules_load_present
 
-   ## No units may have failed except for systemd-modules-load.service, which
-   ## must have failed.
-   systemctl_units_json="$(systemctl list-units --output json --no-pager)" || return 1
-   systemctl_unit_status_str="$(jq -r '.[] | .unit + " " + .active' <<< "${systemctl_units_json}")" || return 1
-   readarray -t systemctl_unit_status_list <<< "${systemctl_unit_status_str}"
-   systemd_modules_load_present='false'
-   ## systemctl unit names do not contain spaces.
-   for systemctl_unit_status_line in "${systemctl_unit_status_list[@]}"; do
-      unit_name="${systemctl_unit_status_line%% *}"
-      unit_status="${systemctl_unit_status_line#* }"
-      if [ "${unit_name}" = 'systemd-modules-load.service' ]; then
-         if [ "${unit_status}" != 'failed' ]; then
-            return 1
-         fi
-         systemd_modules_load_present='true'
-      elif [ "${unit_name}" != 'systemd-modules-load.service' ] \
-         && [ "${unit_status}" = 'failed' ]; then
-         return 1
+  ## No units may have failed except for systemd-modules-load.service, which
+  ## must have failed.
+  systemctl_units_json="$(systemctl list-units --output json --no-pager)" || return 1
+  systemctl_unit_status_str="$(jq -r '.[] | .unit + " " + .active' <<< "${systemctl_units_json}")" || return 1
+  readarray -t systemctl_unit_status_list <<< "${systemctl_unit_status_str}"
+  systemd_modules_load_present='false'
+  ## systemctl unit names do not contain spaces.
+  for systemctl_unit_status_line in "${systemctl_unit_status_list[@]}"; do
+    unit_name="${systemctl_unit_status_line%% *}"
+    unit_status="${systemctl_unit_status_line#* }"
+    if [ "${unit_name}" = 'systemd-modules-load.service' ]; then
+      if [ "${unit_status}" != 'failed' ]; then
+        return 1
       fi
-   done
-   if [ "${systemd_modules_load_present}" = 'false' ]; then
+      systemd_modules_load_present='true'
+    elif [ "${unit_name}" != 'systemd-modules-load.service' ] \
+      && [ "${unit_status}" = 'failed' ]; then
       return 1
-   fi
+    fi
+  done
+  if [ "${systemd_modules_load_present}" = 'false' ]; then
+    return 1
+  fi
 
-   ## Secure Boot must be enabled.
-   sb_rc=0
-   check_secure_boot_enabled >/dev/null 2>&1 || sb_rc="$?"
-   [ "${sb_rc}" = "0" ] || return 1
+  ## Secure Boot must be enabled.
+  sb_rc=0
+  check_secure_boot_enabled >/dev/null 2>&1 || sb_rc="$?"
+  [ "${sb_rc}" = "0" ] || return 1
 
-   ## Tirdad must be the only module that systemd-modules-load failed to load.
-   modules_load_fail_str="$(leaprun log-checker-get-failed-load-modules-list)" || return 1
-   readarray -t modules_load_fail_list <<< "${modules_load_fail_str}"
+  ## Tirdad must be the only module that systemd-modules-load failed to load.
+  modules_load_fail_str="$(leaprun log-checker-get-failed-load-modules-list)" || return 1
+  readarray -t modules_load_fail_list <<< "${modules_load_fail_str}"
 
-   for failed_module_name in "${modules_load_fail_list[@]}"; do
-      if [ "${failed_module_name}" != 'tirdad' ]; then
-         return 1
-      fi
-   done
-
-   ## All kernel-reported module load failures must be tirdad's fault. Note
-   ## that tirdad can fail to load more than once in the same boot.
-   rejected_module_count="$(leaprun log-checker-get-kernel-module-key-rejected-count)" || return 1
-   if [ "${rejected_module_count}" != "${#modules_load_fail_list[@]}" ]; then
+  for failed_module_name in "${modules_load_fail_list[@]}"; do
+    if [ "${failed_module_name}" != 'tirdad' ]; then
       return 1
-   fi
+    fi
+  done
+
+  ## All kernel-reported module load failures must be tirdad's fault. Note
+  ## that tirdad can fail to load more than once in the same boot.
+  rejected_module_count="$(leaprun log-checker-get-kernel-module-key-rejected-count)" || return 1
+  if [ "${rejected_module_count}" != "${#modules_load_fail_list[@]}" ]; then
+    return 1
+  fi
 }
 
 ## Ignore systemd-modules-load.service failures if tirdad failing to load under
 ## Secure Boot is the only thing causing the system to be degraded.
 systemcheck_modules_load_ci_tolerance() {
-   if [ "${systemcheck_modules_load_ci_tolerance_applied:-false}" = "true" ]; then
-      return 0
-   fi
-   [ "${ci:-false}" = "true" ] || return 0
-   systemcheck_modules_load_degrade_is_tirdad_sb_only || return 0
-   systemcheck_modules_load_ci_tolerance_applied=true
-   if [[ " ${systemcheck_ignore_failed_units_cli:-} " != *" systemd-modules-load.service "* ]]; then
-      systemcheck_ignore_failed_units_cli="${systemcheck_ignore_failed_units_cli:-} systemd-modules-load.service "
-   fi
-   systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}systemd-modules-load"$'\n'"Key was rejected by service"$'\n'
+  if [ "${systemcheck_modules_load_ci_tolerance_applied:-false}" = "true" ]; then
+    return 0
+  fi
+  [ "${ci:-false}" = "true" ] || return 0
+  systemcheck_modules_load_degrade_is_tirdad_sb_only || return 0
+  systemcheck_modules_load_ci_tolerance_applied=true
+  if [[ " ${systemcheck_ignore_failed_units_cli:-} " != *" systemd-modules-load.service "* ]]; then
+    systemcheck_ignore_failed_units_cli="${systemcheck_ignore_failed_units_cli:-} systemd-modules-load.service "
+  fi
+  systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}systemd-modules-load"$'\n'"Key was rejected by service"$'\n'
 }
 
 source_config() {
-   shopt -s nullglob
-   local i file_perms
-   for i in \
-      /etc/systemcheck.d/*.conf \
-      /usr/local/etc/systemcheck.d/*.conf \
-      ; do
-         file_perms="$(stat -c '%a' "${i}" 2>/dev/null)"
-         if [[ "${file_perms}" == *[2367] ]]; then
-            printf '%s\n' "${FUNCNAME[0]}: ERROR: Configuration file '${i}' is world-writable!"
-            return 1;
-         fi
-         bash -n "${i}"
-         # shellcheck disable=SC1090
-         source "${i}"
-   done
+  shopt -s nullglob
+  local i file_perms
+  for i in \
+    /etc/systemcheck.d/*.conf \
+    /usr/local/etc/systemcheck.d/*.conf \
+    ; do
+      file_perms="$(stat -c '%a' "${i}" 2>/dev/null)"
+      if [[ "${file_perms}" == *[2367] ]]; then
+        printf '%s\n' "${FUNCNAME[0]}: ERROR: Configuration file '${i}' is world-writable!"
+        return 1;
+      fi
+      bash -n "${i}"
+      # shellcheck disable=SC1090
+      source "${i}"
+  done
 }
 
 input_detection() {
-   ## Variables required by 'msgcollector' function 'msgdispatcher_init':
-   ## '$GUI' and '$CLI'.
+  ## Variables required by 'msgcollector' function 'msgdispatcher_init':
+  ## '$GUI' and '$CLI'.
 
-   if [ "${CLI}" = "true" ] && [ "${GUI}" = "true" ]; then
-      CLI="true"
-      GUI="true"
-      input_auto="false"
-      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+  if [ "${CLI}" = "true" ] && [ "${GUI}" = "true" ]; then
+    CLI="true"
+    GUI="true"
+    input_auto="false"
+    input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
 Manually set to --gui and --cli.</p>"
-   elif [ "${CLI}" = "true" ]; then
-      CLI="true"
-      GUI="false"
-      input_auto="false"
-      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+  elif [ "${CLI}" = "true" ]; then
+    CLI="true"
+    GUI="false"
+    input_auto="false"
+    input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
 Manually set to --cli.</p>"
-   elif [ "${GUI}" = "true" ]; then
-      CLI="false"
-      GUI="true"
-      input_auto="false"
-      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+  elif [ "${GUI}" = "true" ]; then
+    CLI="false"
+    GUI="true"
+    input_auto="false"
+    input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
 Manually set to --gui.</p>"
-   elif [ -t "0" ]; then
-      CLI="true"
-      GUI="false"
-      input_auto="true"
-      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+  elif [ -t "0" ]; then
+    CLI="true"
+    GUI="false"
+    input_auto="true"
+    input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
 stdin connected to terminal. Using cli output. Not using gui output.
 Alternatively, if want to run from \
 command line, but still use the graphical user interface for input, \
 you could add to command line: --gui</p>"
-   else
-      ## stdin is not a terminal. Always emit CLI output; additionally emit GUI
-      ## output ONLY when a consumer -- the msgcollector GUI daemon -- is present
-      ## to render AND reap it. Probe the consumer (msgdispatcher_pid_check ->
-      ## 'systemctl --user is-active msgcollector-gui.service'), NOT DISPLAY: the
-      ## confined run does not receive DISPLAY, and the daemon is the authority on
-      ## consumption. msgcollector-gui.service is Type=notify, so 'is-active' is
-      ## true only after the daemon confirmed a GUI -- enabling GUI output here can
-      ## therefore never orphan spool files on a headless box.
-      CLI="true"
-      input_auto="true"
-      if msgdispatcher_pid_check "gui" ; then
-         GUI="true"
-         input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
-stdin not connected to terminal; msgcollector gui daemon active. Using cli and gui output. ${status_ok}</p>"
-      else
-         GUI="false"
-         input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
-stdin not connected to terminal; no msgcollector gui daemon. Using cli output only. ${status_ok}</p>"
-      fi
-   fi
-   if [ "${CLI}" = "false" ]; then
-      ## Set output_cli to bash built-in 'true' so it will be ignored.
-      output_cli="true"
-   fi
-   if [ "${GUI}" = "false" ]; then
-      ## Set output_x to bash built-in 'true' so it will be ignored.
-      output_x="true"
-   fi
+  else
+    CLI="true"
+    input_auto="true"
+    if msgdispatcher_pid_check "gui" ; then
+      GUI="true"
+      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+stdin not connected to terminal, and msgcollector gui daemon active. Using cli and gui output, ${status_ok}</p>"
+    else
+      GUI="false"
+      input_msg="<p>Input Detection: INPUT_AUTO=${input_auto} CLI=${CLI} GUI=${GUI}
+stdin not connected to terminal, and msgcollector gui daemon not active. Using cli output only, ${status_ok}</p>"
+    fi
+  fi
+  if [ "${CLI}" = "false" ]; then
+    ## Set output_cli to bash built-in 'true' so it will be ignored.
+    output_cli="true"
+  fi
+  if [ "${GUI}" = "false" ]; then
+    ## Set output_x to bash built-in 'true' so it will be ignored.
+    output_x="true"
+  fi
 }
 
 input_notification() {
-   local MSG
-   MSG="${input_msg}"
-   if [ "${verbose}" -ge "2" ]; then
-      emit_message info "${MSG}"
-   fi
+  local MSG
+  MSG="${input_msg}"
+  if [ "${verbose}" -ge "2" ]; then
+    emit_message info "${MSG}"
+  fi
 }
 
 msgdispatcher_spool_fail_closed() {
-   ## Fail closed when a msgcollector daemon is live but its spool IPC directory
-   ## is not usable, instead of letting a later spool write fail cryptically or
-   ## strand messages the daemon never reads.
-   ##
-   ## Only a LIVE daemon makes the spool load-bearing: with none, CLI output
-   ## takes msgcollector's --onlyecho path and never touches the spool, so an
-   ## absent spool is harmless there and must NOT error (headless/CLI/chroot).
-   ## 'msgdispatcher_init' has already run 'folder_init' (sets
-   ## ${msgcollector_run_dir}) and latched the liveness flags.
-   ##
-   ## Forward-only: tests the CURRENT resolved ${msgcollector_run_dir}, never a
-   ## hardcoded prior location. It does NOT detect a daemon that predates the
-   ## pivot yet still has an accessible new spool (its watch path is not
-   ## observable from here) -- that one-time, re-login-cleared degradation is
-   ## accepted and documented in msgcollector's postinst.
-   ##
-   ## The spool is the broken component, so the message goes to stderr, not
-   ## through msgcollector.
-   ##
-   ## systemcheck runs under nounset (systemcheck_main). These three globals are
-   ## msgcollector-owned, set only when 'msgdispatcher_init' runs -- which is
-   ## reached via systemcheck_run_function and so honors --skip. Read them with
-   ## defaults so a '--skip msgdispatcher_init' run does not abort here with a
-   ## raw 'unbound variable'; with no liveness known, assume no daemon and
-   ## proceed (matches msgcollector's daemonless --onlyecho path).
-   local spool_dir="${msgcollector_run_dir:-}"
-   if [ "${msgdispatcher_running_x:-false}" != "true" ] \
-      && [ "${msgdispatcher_running_cli:-false}" != "true" ]; then
-      return 0
-   fi
-   if [ ! -d "${spool_dir}" ]; then
-      ## New spool absent while a daemon runs: the daemon is bound to the
-      ## pre-upgrade spool location. The new spool is a root-owned per-login
-      ## mount provisioned by the system user-runtime-dir@.service drop-in, NOT
-      ## by the user daemon -- so a 'systemctl --user restart' cannot create it
-      ## (it would only crash-loop the daemon against the missing directory).
-      ## Re-login (re-runs the provisioning drop-in) or reboot is the remedy.
-      printf '%s\n' \
-         "${0}: ERROR: a msgcollector daemon is running but its spool directory is absent:" \
-         "  ${spool_dir}" \
-         "The running daemon is bound to the pre-upgrade spool location, and the" \
-         "new spool is provisioned only at login, not by the daemon. Log out and" \
-         "log back in, or reboot, then re-run systemcheck." >&2
-      exit 1
-   fi
-   if [ ! -w "${spool_dir}" ] || [ ! -x "${spool_dir}" ]; then
-      printf '%s\n' \
-         "${0}: ERROR: the msgcollector spool directory is not accessible:" \
-         "  ${spool_dir}" \
-         "systemcheck cannot deliver messages through it." >&2
-      exit 1
-   fi
+  local spool_dir="${msgcollector_run_dir:-}"
+  if [ "${msgdispatcher_running_x:-false}" != "true" ] \
+    && [ "${msgdispatcher_running_cli:-false}" != "true" ]; then
+    return 0
+  fi
+  if [ ! -d "${spool_dir}" ]; then
+    printf '%s\n' "\
+${0}: ERROR: a msgcollector daemon is running but its spool directory
+is absent:
+  ${spool_dir}
+Potential solution: Log out and log back in, or reboot, then re-run
+systemcheck." >&2
+    exit 1
+  fi
+  if [ ! -w "${spool_dir}" ] || [ ! -x "${spool_dir}" ]; then
+    printf '%s\n' "\
+${0}: ERROR: the msgcollector spool directory is not accessible:
+  ${spool_dir}
+systemcheck cannot send messages through it." >&2
+    exit 1
+  fi
 }
 
 check_login_environment() {
@@ -329,51 +276,51 @@ as, then run systemcheck from there."
 }
 
 show_systemcheck_header() {
-   if [ "${verbose}" -ge "1" ] || [ "${qubes_detected}" = "true" ]; then
-      local MSG="${TITLE_CLI}"
-      ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}"
-   fi
+  if [ "${verbose}" -ge "1" ] || [ "${qubes_detected}" = "true" ]; then
+    local MSG="${TITLE_CLI}"
+    ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}"
+  fi
 }
 
 virtualizer_detection() {
-   [ -v systemcheck_virt_detection_tool ] || systemcheck_virt_detection_tool="systemd-detect-virt"
+  [ -v systemcheck_virt_detection_tool ] || systemcheck_virt_detection_tool="systemd-detect-virt"
 
-   ## Global variable systemcheck_virtualizer_detected.
-   ## (Used by check_pvclock.)
+  ## Global variable systemcheck_virtualizer_detected.
+  ## (Used by check_pvclock.)
 
-   systemcheck_platform_or_virtualizer_known=false
-   systemcheck_virtualizer_tool_unavailable="false"
+  systemcheck_platform_or_virtualizer_known=false
+  systemcheck_virtualizer_tool_unavailable="false"
 
-   if ! has "${systemcheck_virt_detection_tool}" ; then
-      systemcheck_virtualizer_tool_unavailable="true"
-      systemcheck_virtualizer_detected="unknown"
-      return 0
-   fi
+  if ! has "${systemcheck_virt_detection_tool}" ; then
+    systemcheck_virtualizer_tool_unavailable="true"
+    systemcheck_virtualizer_detected="unknown"
+    return 0
+  fi
 
-   if systemcheck_virtualizer_detected="$(leaprun systemd-detect-virt 2>&1)" ; then
-      true "INFO: No error reported from running ${systemcheck_virt_detection_tool}"
+  if systemcheck_virtualizer_detected="$(leaprun systemd-detect-virt 2>&1)" ; then
+    true "INFO: No error reported from running ${systemcheck_virt_detection_tool}"
 
-      if [ "${systemcheck_virtualizer_detected}" = "xen" ]; then
-         if [ "${qubes_detected}" = "true" ]; then
-            systemcheck_virtualizer_detected="qubes"
-         fi
+    if [ "${systemcheck_virtualizer_detected}" = "xen" ]; then
+      if [ "${qubes_detected}" = "true" ]; then
+        systemcheck_virtualizer_detected="qubes"
       fi
-   else
-      true "INFO: leaprun systemd-detect-virt non-zero exit code. Expected on bare metal."
-      ## in case of bare metal:
-      ## systemcheck_virtualizer_detected=none
-   fi
+    fi
+  else
+    true "INFO: leaprun systemd-detect-virt non-zero exit code. Expected on bare metal."
+    ## in case of bare metal:
+    ## systemcheck_virtualizer_detected=none
+  fi
 
-   if [ "${systemcheck_virtualizer_detected}" = "" ]; then
-      true "INFO: Variable systemcheck_virtualizer_detected is empty, falling back to systemcheck_virtualizer_detected=unknown"
-      systemcheck_virtualizer_detected="unknown"
-   fi
+  if [ "${systemcheck_virtualizer_detected}" = "" ]; then
+    true "INFO: Variable systemcheck_virtualizer_detected is empty, falling back to systemcheck_virtualizer_detected=unknown"
+    systemcheck_virtualizer_detected="unknown"
+  fi
 
-   case "${systemcheck_virtualizer_detected}" in
-      none|oracle|kvm|qemu|qubes|vmware)
-         systemcheck_platform_or_virtualizer_known=true
-         ;;
-   esac
+  case "${systemcheck_virtualizer_detected}" in
+    none|oracle|kvm|qemu|qubes|vmware)
+      systemcheck_platform_or_virtualizer_known=true
+      ;;
+  esac
 }
 
 sysmaint_state_detection() {
@@ -406,394 +353,385 @@ systemcheck_session_detection() {
 ## when booted in sysmaint mode, other GUI logins are insecure in that session
 ## and shall not be taken into account.
 if_you_know_what_you_are_doing_funct() {
-   ## $1 - ${FUNCNAME[0]}
-   printf '%s\n' "\
+  ## $1 - ${FUNCNAME[0]}
+  printf '%s\n' "\
 If you know what you are doing, feel free to disable this check.
 Create a file <code>/etc/systemcheck.d/50_user.conf</code> and add:
 <code><blockquote>systemcheck_skip_functions+=\" $1 \"</blockquote></code>"
 }
 
 leaprun_cmd_describe() {
-   ## Describe a command shown in systemcheck output, decoupling what RAN from
-   ## how it reads, so a privleap action is never mislabelled as sudo.
-   ## $1 - underlying, human-familiar command, e.g. "systemctl --wait is-system-running"
-   ## $2 - optional leaprun action name; if set, $1 was run as root via privleap
-   ##
-   ## TODO: This is good for UX, but it also means that the same commands are
-   ## being written down twice; once in a privleap action, once in a
-   ## human-readable string. Thus we do not have a single source of truth.
-   ## Maybe we should get rid of this function, and just print whatever
-   ## command we actually ran? Curious users can investigate how privleap
-   ## works and determine what command was run by a particular action.
-   local underlying action
-   underlying="$1"
-   action="${2:-}"
-   if [ -z "${action}" ]; then
-      ## User session: ran unprivileged, as the current user.
-      printf '%s' "<code>${underlying}</code>"
-      return 0
-   fi
-   ## Privileged: leaprun ran a fixed action as root via privleap.
-   printf '%s' "<code>leaprun ${action}</code> (runs '<code>${underlying}</code>' as root via privleap)"
+  ## Describe a leaprun command shown in systemcheck output.
+  ## $1 - original command
+  ## $2 - optional leaprun action name
+  ##
+  ## TODO: This is good for UX, but it also means that the same commands are
+  ## being written down twice; once in a privleap action, once in a
+  ## human-readable string. Thus we do not have a single source of truth.
+  ## Maybe we should get rid of this function, and just print whatever
+  ## command we actually ran? Curious users can investigate how privleap
+  ## works and determine what command was run by a particular action.
+  local underlying action
+  underlying="$1"
+  action="${2:-}"
+  if [ -z "${action}" ]; then
+    ## User session: ran unprivileged, as the current user.
+    printf '%s' "<code>${underlying}</code>"
+    return 0
+  fi
+  ## Privileged: leaprun ran a fixed action as root via privleap.
+  printf '%s' "<code>leaprun ${action}</code> (runs '<code>${underlying}</code>' as root via privleap)"
 }
 
 remediation_instructions() {
-   ## Render a session-aware "how to fix" instruction for a privileged command.
-   ## In a user session sudo is unavailable, so root fixes must run in a System
-   ## Maintenance (sysmaint) session. The sysmaint session is itself a
-   ## sudo-capable session (not a root shell), so sudo is shown in every case;
-   ## only WHERE to run it changes.
-   ## $1 - the fix command to run, WITHOUT a leading 'sudo' (added here).
-   ##
-   ## TODO: Make this GUI- vs. CLI-aware too? Then we can tell the user to
-   ## just execute "${fix_command}" in the terminal they already have open.
-   ## Will also make the message make sense on GUI-less servers.
-   local fix_command
-   fix_command="$1"
-   if [ "${booted_in_sysmaint_session}" = "true" ]; then
-      printf '%s' "To fix, click \"Open Terminal\" in the System Maintenance Panel, then run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
-   elif [ "${user_sysmaint_split_installed}" = "true" ]; then
-      printf '%s' "To fix, reboot into <code>PERSISTENT Mode | SYSMAINT Session | system maintenance tasks</code>, click \"Open Terminal\" in the System Maintenance Panel, and run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
-   else
-      printf '%s' "To fix, open a terminal (${start_menu_instructions_system_first_part} Terminal) and run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
-   fi
+  ## Render a session-aware "how to fix" instruction for a privileged command.
+  ## In a user session sudo is unavailable, so root fixes must run in a System
+  ## Maintenance (sysmaint) session. The sysmaint session is itself a
+  ## sudo-capable session (not a root shell), so sudo is shown in every case;
+  ## only WHERE to run it changes.
+  ## $1 - the fix command to run, WITHOUT a leading 'sudo' (added here).
+  ##
+  ## TODO: Make this GUI- vs. CLI-aware too? Then we can tell the user to
+  ## just execute "${fix_command}" in the terminal they already have open.
+  ## Will also make the message make sense on GUI-less servers.
+  local fix_command
+  fix_command="$1"
+  if [ "${booted_in_sysmaint_session}" = "true" ]; then
+    printf '%s' "To fix, click \"Open Terminal\" in the System Maintenance Panel, then run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
+  elif [ "${user_sysmaint_split_installed}" = "true" ]; then
+    printf '%s' "To fix, reboot into <code>PERSISTENT Mode | SYSMAINT Session | system maintenance tasks</code>, click \"Open Terminal\" in the System Maintenance Panel, and run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
+  else
+    printf '%s' "To fix, open a terminal (${start_menu_instructions_system_first_part} Terminal) and run:<blockquote><code>sudo ${fix_command}</code></blockquote>"
+  fi
 }
 
 html_link() {
-   printf '%s' "<a href=\"$1\">$2</a>"
+  printf '%s' "<a href=\"$1\">$2</a>"
 }
 
 emit_status_line() {
-   ## Emit a "Label: STATUS" check result to BOTH channels from one message.
-   ## The label is a clickable link in the GUI and "text (url)" on the CLI
-   ## (msgcollector translates <a href>); the STATUS word is colored (<font
-   ## color> -> terminal color); and any newline in the trailing body becomes
-   ## a <br> on the CLI.
-   ##
-   ## $1 - severity: info | warning | error
-   ## $2 - label text (also the link text)
-   ## $3 - URL
-   ## $4 - status color: green | orange | yellow | red
-   ## $5 - status word
-   ## $6 - optional trailing body after the status word.
-   ##
-   ## An empty URL ($3) renders the label as plain text (no link).
-   local sev text url color status trailing label MSG
-   sev="$1"
-   text="$2"
-   url="$3"
-   color="$4"
-   status="$5"
-   trailing="${6:-}"
-   trailing="${trailing//$'\n'/<br>}"
-   if [ -z "${url}" ]; then
-      label="${text}"
-   else
-      label="$(html_link "${url}" "${text}")"
-   fi
-   MSG="<p>${label}: <font color=\"${color}\">${status}</font>${trailing+" ${trailing}"}</p>"
-   emit_message "${sev}" "${MSG}"
+  ## Emit a "Label: STATUS" check result to BOTH channels from one message.
+  ## The label is a clickable link in the GUI and "text (url)" on the CLI
+  ## (msgcollector translates <a href>); the STATUS word is colored (<font
+  ## color> -> terminal color); and any newline in the trailing body becomes
+  ## a <br> on the CLI.
+  ##
+  ## $1 - severity: info | warning | error
+  ## $2 - label text (also the link text)
+  ## $3 - URL
+  ## $4 - status color: green | orange | yellow | red
+  ## $5 - status word
+  ## $6 - optional trailing body after the status word.
+  ##
+  ## An empty URL ($3) renders the label as plain text (no link).
+  local sev text url color status trailing label MSG
+  sev="$1"
+  text="$2"
+  url="$3"
+  color="$4"
+  status="$5"
+  trailing="${6:-}"
+  trailing="${trailing//$'\n'/<br>}"
+  if [ -z "${url}" ]; then
+    label="${text}"
+  else
+    label="$(html_link "${url}" "${text}")"
+  fi
+  MSG="<p>${label}: <font color=\"${color}\">${status}</font>${trailing+" ${trailing}"}</p>"
+  emit_message "${sev}" "${MSG}"
 }
 
 emit_message() {
-   ## Send the SAME message to both output channels (GUI and CLI) at one
-   ## severity.
-   ##
-   ## $1 - severity: info | warning | error
-   ## $2 - message (HTML; the CLI channel renders it via msgcollector)
-   ${output_x} "${output_opts[@]}" --messagex --typex "$1" --message "$2"
-   ${output_cli} "${output_opts[@]}" --messagecli --typecli "$1" --message "$2"
+  ## Send the SAME message to both output channels (GUI and CLI) at one
+  ## severity.
+  ##
+  ## $1 - severity: info | warning | error
+  ## $2 - message (HTML; the CLI channel renders it via msgcollector)
+  ${output_x} "${output_opts[@]}" --messagex --typex "$1" --message "$2"
+  ${output_cli} "${output_opts[@]}" --messagecli --typecli "$1" --message "$2"
 }
 
 systemcheck_run_function() {
-   case ${systemcheck_skip_functions} in
-   *"$@"*) printf '%s\n' "INFO: Skipping $* because systemcheck_skip_functions includes it."
-           return 0
-           ;;
-   esac
-   case ${systemcheck_skip_functions_cli:-} in
-   *"$@"*) printf '%s\n' "INFO: Skipping $* because it was passed to --skip."
-           return 0
-           ;;
-   esac
-   if [ "${systemcheck_autostart_mode}" = 'true' ]; then
-      case ${systemcheck_autostart_functions} in
-          *"$@"*)
-             true
-             ;;
-          *) #echo "INFO: Skipping $@, because systemcheck_autostart_mode is 'true' and systemcheck_autostart_functions does not include it."
-             return 0
-             ;;
-      esac
-   fi
-   true "INFO: Running $*."
-   "$@"
+  case ${systemcheck_skip_functions} in
+    *"$@"*)
+      printf '%s\n' "INFO: Skipping $* because systemcheck_skip_functions includes it."
+      return 0
+      ;;
+  esac
+  case ${systemcheck_skip_functions_cli:-} in
+    *"$@"*)
+      printf '%s\n' "INFO: Skipping $* because it was passed to --skip."
+      return 0
+      ;;
+  esac
+  if [ "${systemcheck_autostart_mode}" = 'true' ]; then
+    case ${systemcheck_autostart_functions} in
+      *"$@"*)
+        true
+        ;;
+      *)
+        #echo "INFO: Skipping $@, because systemcheck_autostart_mode is 'true' and systemcheck_autostart_functions does not include it."
+        return 0
+        ;;
+    esac
+  fi
+  true "INFO: Running $*."
+  "$@"
 }
 
 get_local_derivative_version() {
-   ## fallback
-   derivative_deb_package_version="Could not detect derivative debian version. (Code: 1) Please report this bug!"
-   derivative_deb_package_version_detection_success="false"
-   derivative_deb_package_name="(package detection failed)"
-   derivative_major_release_version="(could not detect derivative_major_release_version)"
+  ## fallback
+  derivative_deb_package_version="Could not detect derivative debian version. (Code: 1) Please report this bug!"
+  derivative_deb_package_version_detection_success="false"
+  derivative_deb_package_name="(package detection failed)"
+  derivative_major_release_version="(could not detect derivative_major_release_version)"
 
-   derivative_deb_package_name="dist-general-cli"
+  derivative_deb_package_name="dist-general-cli"
 
-   local dpkg_query_exit_code
-   dpkg_query_exit_code="0"
-   derivative_deb_package_version="$(dpkg-query --show --showformat='${Version}' "${derivative_deb_package_name}" 2>/dev/null)" || { dpkg_query_exit_code="$?" ; true; };
+  local dpkg_query_exit_code
+  dpkg_query_exit_code="0"
+  derivative_deb_package_version="$(dpkg-query --show --showformat='${Version}' "${derivative_deb_package_name}" 2>/dev/null)" || dpkg_query_exit_code="$?"
 
-   if [ "${dpkg_query_exit_code}" = "0" ]; then
-      derivative_deb_package_version_detection_success="true"
-   else
-      derivative_deb_package_version_detection_success="false"
-      derivative_deb_package_version="Could not detect derivative derivative_deb_package_name version. (Code: 2) Probably because package ${derivative_deb_package_name} is not installed."
-   fi
+  if [ "${dpkg_query_exit_code}" = "0" ]; then
+    derivative_deb_package_version_detection_success="true"
+  else
+    derivative_deb_package_version_detection_success="false"
+    derivative_deb_package_version="Could not detect derivative derivative_deb_package_name version. (Code: 2) Probably because package ${derivative_deb_package_name} is not installed."
+  fi
 
-   ## Example: derivative_deb_package_version="2:6-debpackage1"
+  ## Example: derivative_deb_package_version="2:6-debpackage1"
 
-   if [ "${derivative_deb_package_version_detection_success}" = "true" ]; then
-      ## Remove a leading "epoch:" prefix if present.
-      derivative_deb_package_version="${derivative_deb_package_version#*:}"
-   fi
+  if [ "${derivative_deb_package_version_detection_success}" = "true" ]; then
+    ## Remove a leading "epoch:" prefix if present.
+    derivative_deb_package_version="${derivative_deb_package_version#*:}"
+  fi
 
-   ## Example: derivative_deb_package_version="6-debpackage1"
+  ## Example: derivative_deb_package_version="6-debpackage1"
 
-   ## fallback
-   if [ "${derivative_deb_package_version}" = "" ]; then
-      derivative_deb_package_version_detection_success="false"
-      derivative_deb_package_version="Could not detect derivative ${derivative_deb_package_name} version. (Code: 2) Please report this bug!"
-   fi
+  ## fallback
+  if [ "${derivative_deb_package_version}" = "" ]; then
+    derivative_deb_package_version_detection_success="false"
+    derivative_deb_package_version="Could not detect derivative ${derivative_deb_package_name} version. (Code: 2) Please report this bug!"
+  fi
 
-   ## fallback
-   derivative_build_version="Could not read derivative Build Version File. (Code: 3) Please report this bug!"
-   derivative_build_version_detection_success="false"
+  ## fallback
+  derivative_build_version="Could not read derivative Build Version File. (Code: 3) Please report this bug!"
+  derivative_build_version_detection_success="false"
 
-   local build_version_file=""
-   if [ -f "/usr/share/whonix/build_version" ]; then
-      ## Legacy.
-      build_version_file="/usr/share/whonix/build_version"
-   elif [ -f "/var/lib/anon-dist/build_version" ]; then
-      ## Legacy.
-      build_version_file="/var/lib/anon-dist/build_version"
-   elif [ -f "/var/lib/dist-base-files/build_version" ]; then
-      build_version_file="/var/lib/dist-base-files/build_version"
-   fi
+  local build_version_file=""
+  if [ -f "/usr/share/whonix/build_version" ]; then
+    ## Legacy.
+    build_version_file="/usr/share/whonix/build_version"
+  elif [ -f "/var/lib/anon-dist/build_version" ]; then
+    ## Legacy.
+    build_version_file="/var/lib/anon-dist/build_version"
+  elif [ -f "/var/lib/dist-base-files/build_version" ]; then
+    build_version_file="/var/lib/dist-base-files/build_version"
+  fi
 
-   if [ "${build_version_file}" = "" ]; then
-      derivative_build_version_detection_success="false"
-      derivative_build_version="There is no derivative Build Version File. (Code: 4) Please report this bug!"
-   else
-      if [ -f "${build_version_file}" ]; then
-         derivative_build_version="$(sanitize-string -- 255 < "${build_version_file}")"
-         derivative_build_version_detection_success="true"
-      fi
-   fi
+  if [ "${build_version_file}" = "" ]; then
+    derivative_build_version_detection_success="false"
+    derivative_build_version="There is no derivative Build Version File. (Code: 4) Please report this bug!"
+  else
+    if [ -f "${build_version_file}" ]; then
+      derivative_build_version="$(sanitize-string -- 255 < "${build_version_file}")"
+      derivative_build_version_detection_success="true"
+    fi
+  fi
 
-   ## fallback
-   if [ "${derivative_build_version}" = "" ]; then
-      derivative_build_version_detection_success="false"
-      derivative_build_version="Could not read derivative Build Version File. (Code: 5) Please report this bug!"
-   fi
+  ## fallback
+  if [ "${derivative_build_version}" = "" ]; then
+    derivative_build_version_detection_success="false"
+    derivative_build_version="Could not read derivative Build Version File. (Code: 5) Please report this bug!"
+  fi
 
-   if test -f "/etc/${PROJECT_NAME_LOWERCASE}_version" ; then
-      derivative_major_release_version="$(sanitize-string -- 255 < "/etc/${PROJECT_NAME_LOWERCASE}_version")" || true
-   fi
+  if test -f "/etc/${PROJECT_NAME_LOWERCASE}_version" ; then
+    derivative_major_release_version="$(sanitize-string -- 255 < "/etc/${PROJECT_NAME_LOWERCASE}_version")" || true
+  fi
 }
 
 determine_project_name() {
-   ## Project identity (name + homepage + lowercase). MUST be resolvable BEFORE
-   ## parse_cmd_options, because `systemcheck --help` is handled during parse (help_cli
-   ## prints PROJECT_NAME/PROJECT_HOMEPAGE) -- an unset read there aborts the whole run
-   ## under nounset. preparation re-invokes this harmlessly (idempotent, no dependencies).
-   if test -f /usr/share/whonix/marker ; then
-      PROJECT_HOMEPAGE="https://www.whonix.org"
-      PROJECT_NAME="Whonix"
-      PROJECT_NAME_LOWERCASE="whonix"
-   else
-      PROJECT_HOMEPAGE="https://www.kicksecure.com"
-      PROJECT_NAME="Kicksecure"
-      PROJECT_NAME_LOWERCASE="kicksecure"
-   fi
+  if test -f /usr/share/whonix/marker ; then
+    PROJECT_HOMEPAGE="https://www.whonix.org"
+    PROJECT_NAME="Whonix"
+    PROJECT_NAME_LOWERCASE="whonix"
+  else
+    PROJECT_HOMEPAGE="https://www.kicksecure.com"
+    PROJECT_NAME="Kicksecure"
+    PROJECT_NAME_LOWERCASE="kicksecure"
+  fi
 }
 
 preparation() {
-   ## For package 'msgcollector' function 'msgdispatcher_init'.
-   [ -v who_ami ] || who_ami="$(whoami)"
+  ## For package 'msgcollector' function 'msgdispatcher_init'.
+  [ -v who_ami ] || who_ami="$(whoami)"
 
-   ## required by virtualizer_detection
-   if has qubesdb-read ; then
-      qubes_detected="true"
-   else
-      qubes_detected="false"
-   fi
+  ## required by virtualizer_detection
+  if has qubesdb-read ; then
+    qubes_detected="true"
+  else
+    qubes_detected="false"
+  fi
 
-   ## Only the qubes_detected branch sets this (from qubesdb); default it so a
-   ## non-Qubes host does not abort under nounset in a check that reads it
-   ## unconditionally (e.g. check_warrant_canary).
-   [ -v qubes_vm_persistence ] || qubes_vm_persistence=""
+  [ -v qubes_vm_persistence ] || qubes_vm_persistence=""
 
-   ## 'input_detection' must run first because 'msgdispatcher_init' depends on it.
-   systemcheck_run_function input_detection
-   systemcheck_run_function msgdispatcher_init
-   ## Fail closed if a msgcollector daemon is live but its spool IPC target is
-   ## unusable (stale pre-pivot daemon / inaccessible spool). Called directly,
-   ## NOT via systemcheck_run_function: a broken message channel is fatal and
-   ## must not be skippable.
-   msgdispatcher_spool_fail_closed
-   systemcheck_run_function virtualizer_detection
-   systemcheck_run_function sysmaint_state_detection
-   systemcheck_run_function systemcheck_session_detection
+  ## 'input_detection' must run first because 'msgdispatcher_init' depends on it.
+  systemcheck_run_function input_detection
+  systemcheck_run_function msgdispatcher_init
+  msgdispatcher_spool_fail_closed
+  systemcheck_run_function virtualizer_detection
+  systemcheck_run_function sysmaint_state_detection
+  systemcheck_run_function systemcheck_session_detection
 
-   ## 'verbose' is initialized by the main systemcheck script.
+  ## 'verbose' is initialized by the main systemcheck script.
 
-   local my_tty
-   local my_tty_exit_code
-   my_tty_exit_code="0"
-   my_tty="$(tty)" || { my_tty_exit_code="$?" ; true; };
+  local my_tty
+  local my_tty_exit_code
+  my_tty_exit_code="0"
+  my_tty="$(tty)" || my_tty_exit_code="$?"
 
-   if [ ! "${my_tty_exit_code}" = "0" ]; then
-      my_tty="none"
-   fi
+  if [ ! "${my_tty_exit_code}" = "0" ]; then
+    my_tty="none"
+  fi
 
-   ## Just in case.
-   if [ "${my_tty}" = "" ]; then
-      my_tty="none"
-   fi
+  ## Just in case.
+  if [ "${my_tty}" = "" ]; then
+    my_tty="none"
+  fi
 
-   determine_project_name
+  determine_project_name
 
-   user_name="user"
-   TEMP_DIR="$(mktemp --directory)"
-   export TEMP_DIR
+  user_name="user"
+  TEMP_DIR="$(mktemp --directory)"
+  export TEMP_DIR
 
-   ## returns: derivative_deb_package_version
-   get_local_derivative_version
+  ## returns: derivative_deb_package_version
+  get_local_derivative_version
 
-   ## Prepare temporary directory.
-   chmod 700 "${TEMP_DIR}"
+  ## Prepare temporary directory.
+  chmod 700 "${TEMP_DIR}"
 
-   if [ -f "/usr/share/anon-gw-base-files/gateway" ]; then
-      VM="Whonix-Gateway"
-      vm_lower_case_short="gateway"
-   elif [ -f "/usr/share/anon-ws-base-files/workstation" ]; then
-      VM="Whonix-Workstation"
-      vm_lower_case_short="workstation"
-   else
-      VM="machine"
-      vm_lower_case_short="machine"
-   fi
+  if [ -f "/usr/share/anon-gw-base-files/gateway" ]; then
+    VM="Whonix-Gateway"
+    vm_lower_case_short="gateway"
+  elif [ -f "/usr/share/anon-ws-base-files/workstation" ]; then
+    VM="Whonix-Workstation"
+    vm_lower_case_short="workstation"
+  else
+    VM="machine"
+    vm_lower_case_short="machine"
+  fi
 
-   ## sets: GATEWAY_IP
-   ## sets: GATEWAY_IP6
-   ## sets: gateway_control_port
-   eval "$(/usr/libexec/helper-scripts/settings_echo)"
+  ## sets: GATEWAY_IP
+  ## sets: GATEWAY_IP6
+  ## sets: gateway_control_port
+  eval "$(/usr/libexec/helper-scripts/settings_echo)"
 
-   ## 'uname --machine' is better than 'dpkg --print-architecture'.
-   ## ARCH="x86_64"
-   ## ARCH="i686"
-   ARCH="$(uname --machine)"
-   if [ "${ARCH}" = "x86_64" ]; then
-      intel_amd_64_detected=true
-   else
-      intel_amd_64_detected=false
-   fi
+  ## 'uname --machine' is better than 'dpkg --print-architecture'.
+  ## ARCH="x86_64"
+  ## ARCH="i686"
+  ARCH="$(uname --machine)"
+  if [ "${ARCH}" = "x86_64" ]; then
+    intel_amd_64_detected=true
+  else
+    intel_amd_64_detected=false
+  fi
 
-   if [ "${qubes_detected}" = "true" ]; then
-      if test -f /usr/lib/qubes-whonix/utility_functions.sh ; then
-         ## sets: PROXY_SERVER
-         ## sets: PROXY_META
-         # shellcheck disable=SC1091
-         source /usr/lib/qubes-whonix/utility_functions.sh
+  if [ "${qubes_detected}" = "true" ]; then
+    if test -f /usr/lib/qubes-whonix/utility_functions.sh ; then
+      ## sets: PROXY_SERVER
+      ## sets: PROXY_META
+      # shellcheck disable=SC1091
+      source /usr/lib/qubes-whonix/utility_functions.sh
+    else
+      PROXY_SERVER='http://127.0.0.1:8082/'
+      PROXY_META="text/html"
+    fi
+
+    ## Overwrite with || true to prevent failing just because of this.
+    ## '/name' outputs for example:
+    ## sys-whonix
+    ## whonix
+    qubes_name_of_vm="$(qubesdb-read /name)" || true
+    qubes_name_of_vm="$(sanitize-string -- 255 "${qubes_name_of_vm}")"
+
+    passive_popup_title="[${qubes_name_of_vm}]"
+
+    ## '/qubes-vm-type' is either 'AppVM', 'ProxyVM', 'NetVM' or 'TemplateVM'
+    qubes_vm_type="$(qubesdb-read /qubes-vm-type)" || true
+    qubes_vm_type="$(sanitize-string -- 255 "${qubes_vm_type}")"
+
+    qubes_starter_first_part="ServiceVM"
+    if [ "${qubes_vm_type}" = "AppVM" ]; then
+      qubes_starter_first_part="Domain"
+    fi
+    if [ "${qubes_vm_type}" = "TemplateVM" ]; then
+      qubes_starter_first_part="Template"
+    fi
+
+    ## '/qubes-vm-persistence' outputs:
+    ## - 'full' (TemplateVM or Standalone),
+    ## - 'rw-only' (TemplateBasedVM), or
+    ## - 'none' (DispVM).
+    qubes_vm_persistence="$(qubesdb-read /qubes-vm-persistence)" || true
+
+    ## '/qubes-base-template outputs for example:
+    ## whonix-gw-14
+    ## whonix-ws-14
+    qubes_base_template="$(qubesdb-read /qubes-base-template)" || true
+    qubes_base_template="$(sanitize-string -- 255 "${qubes_base_template}")"
+
+    if test -f /run/qubes/this-is-templatevm ; then
+      qubes_title_extra=" | TemplateVM"
+      update_where="this TemplateVM ('<code>${qubes_name_of_vm}</code>')"
+      persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_name_of_vm}</code> -"
+      start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
+    else
+      if [ "${qubes_vm_persistence}" = "full" ]; then
+        qubes_title_extra=" | Standalone ${qubes_vm_type}"
+        update_where="this StandaloneVM ('<code>${qubes_name_of_vm}</code>')"
+        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Domain: <code>${qubes_name_of_vm}</code> -"
+        start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
+      elif [ "${qubes_vm_persistence}" = "rw-only" ]; then
+        qubes_title_extra=" | ${qubes_base_template} TemplateBased ${qubes_vm_type}"
+        update_where="your '<code>${qubes_base_template}</code>' TemplateVM"
+        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
+        start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
+      elif [ "${qubes_vm_persistence}" = "none" ]; then
+        qubes_title_extra=" | ${qubes_base_template} DispVM ${qubes_vm_type}"
+        update_where="your '<code>${qubes_base_template}</code>' TemplateVM"
+        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
+        start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
       else
-         PROXY_SERVER='http://127.0.0.1:8082/'
-         PROXY_META="text/html"
+        qubes_title_extra=" | Unknown Qubes VM Type"
+        update_where="your '<code>${qubes_base_template}</code>' TemplateVM (VM type could not be determined)"
+        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
+        start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
       fi
+    fi
+    TITLE_CLI="${qubes_name_of_vm} | ${VM}${qubes_title_extra} | $(LC_ALL=C date --utc)"
+  else
+    start_menu_instructions_system_first_part="Start Menu - System -"
+    persistent_changes_start_menu_instructions_first_part="${start_menu_instructions_system_first_part}"
+    qubes_title_extra=""
+    update_where="this machine"
+    passive_popup_title="[${IDENTIFIER}]"
+    TITLE_CLI="${VM} | $(LC_ALL=C date --utc)"
+  fi
 
-      ## Overwrite with || true to prevent failing just because of this.
-      ## '/name' outputs for example:
-      ## sys-whonix
-      ## whonix
-      qubes_name_of_vm="$(qubesdb-read /name)" || true
-      qubes_name_of_vm="$(sanitize-string -- 255 "${qubes_name_of_vm}")"
+  [ -v silent ] || silent="0"
 
-      passive_popup_title="[${qubes_name_of_vm}]"
+  TITLE_X="${IDENTIFIER} | ${VM}${qubes_title_extra}"
 
-      ## '/qubes-vm-type' is either 'AppVM', 'ProxyVM', 'NetVM' or 'TemplateVM'
-      qubes_vm_type="$(qubesdb-read /qubes-vm-type)" || true
-      qubes_vm_type="$(sanitize-string -- 255 "${qubes_vm_type}")"
+  ## No need to add $IDENTIFIER to output, because msgcollector already does that.
 
-      qubes_starter_first_part="ServiceVM"
-      if [ "${qubes_vm_type}" = "AppVM" ]; then
-         qubes_starter_first_part="Domain"
-      fi
-      if [ "${qubes_vm_type}" = "TemplateVM" ]; then
-         qubes_starter_first_part="Template"
-      fi
+  ${output_general} --icon "${ICON}"
+  ${output_general} --parenttty "${my_tty}"
+  ${output_x} --titlex "${TITLE_X}"
+  ${output_cli} --titlecli "${TITLE_CLI}"
 
-      ## '/qubes-vm-persistence' outputs:
-      ## - 'full' (TemplateVM or Standalone),
-      ## - 'rw-only' (TemplateBasedVM), or
-      ## - 'none' (DispVM).
-      qubes_vm_persistence="$(qubesdb-read /qubes-vm-persistence)" || true
-
-      ## '/qubes-base-template outputs for example:
-      ## whonix-gw-14
-      ## whonix-ws-14
-      qubes_base_template="$(qubesdb-read /qubes-base-template)" || true
-      qubes_base_template="$(sanitize-string -- 255 "${qubes_base_template}")"
-
-      if test -f /run/qubes/this-is-templatevm ; then
-         qubes_title_extra=" | TemplateVM"
-         update_where="this TemplateVM ('<code>${qubes_name_of_vm}</code>')"
-         persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_name_of_vm}</code> -"
-         start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
-      else
-         if [ "${qubes_vm_persistence}" = "full" ]; then
-            qubes_title_extra=" | Standalone ${qubes_vm_type}"
-            update_where="this StandaloneVM ('<code>${qubes_name_of_vm}</code>')"
-            persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Domain: <code>${qubes_name_of_vm}</code> -"
-            start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
-         elif [ "${qubes_vm_persistence}" = "rw-only" ]; then
-            qubes_title_extra=" | ${qubes_base_template} TemplateBased ${qubes_vm_type}"
-            update_where="your '<code>${qubes_base_template}</code>' TemplateVM"
-            persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
-            start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
-         elif [ "${qubes_vm_persistence}" = "none" ]; then
-            qubes_title_extra=" | ${qubes_base_template} DispVM ${qubes_vm_type}"
-            update_where="your '<code>${qubes_base_template}</code>' TemplateVM"
-            persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
-            start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
-         else
-            qubes_title_extra=" | Unknown Qubes VM Type"
-            update_where="your '<code>${qubes_base_template}</code>' TemplateVM (VM type could not be determined)"
-            persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
-            start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
-         fi
-      fi
-      TITLE_CLI="${qubes_name_of_vm} | ${VM}${qubes_title_extra} | $(LC_ALL=C date --utc)"
-   else
-      start_menu_instructions_system_first_part="Start Menu - System -"
-      persistent_changes_start_menu_instructions_first_part="${start_menu_instructions_system_first_part}"
-      qubes_title_extra=""
-      update_where="this machine"
-      passive_popup_title="[${IDENTIFIER}]"
-      TITLE_CLI="${VM} | $(LC_ALL=C date --utc)"
-   fi
-
-   [ -v silent ] || silent="0"
-
-   TITLE_X="${IDENTIFIER} | ${VM}${qubes_title_extra}"
-
-   ## No need to add $IDENTIFIER to output, because msgcollector already does that.
-
-   ${output_general} --icon "${ICON}"
-   ${output_general} --parenttty "${my_tty}"
-   ${output_x} --titlex "${TITLE_X}"
-   ${output_cli} --titlecli "${TITLE_CLI}"
-
-   ## Only for systemcheck to make it distinct from other progress bars.
-   ## Preventing overlapping windows.
-   ## Out-commented. Wayland no longer allows this to work.
-   #$output_general --lefttop
+  ## Only for systemcheck to make it distinct from other progress bars.
+  ## Preventing overlapping windows.
+  ## Out-commented. Wayland no longer allows this to work.
+  #$output_general --lefttop
 }

@@ -247,13 +247,15 @@ check_service_logs() {
   ## Neutralize HTML metacharacters in untrusted journal content before
   ## applying br_add.
   sanitize-string --no-block -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" | tee -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" >/dev/null
-  mv -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" "${TMPDIR}/journalctl_match_filtered.txt"
+  ## stcatn trims trailing whitespace, so it must run before the lines are
+  ## compared.
+  stcatn "${TMPDIR}/journalctl_match_filtered.txt.tmp" | sort --unique | tee -- "${TMPDIR}/journalctl_match_filtered.txt" >/dev/null
+  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt.tmp"
 
   if [ "${service_truncated}" = 'true' ] || [ "${read_incomplete}" = 'true' ]; then
     service_scan_incomplete='true'
   fi
 
-  sort --unique --output="${TMPDIR}/journalctl_match_filtered.txt" -- "${TMPDIR}/journalctl_match_filtered.txt"
   ## Have to do this after sorting journal logs or the warning will get lost
   ## somewhere in the middle of the log output itself.
   if [ "${service_truncated}" = 'true' ]; then

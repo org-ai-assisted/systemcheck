@@ -312,12 +312,12 @@ check_whonix_firewall_systemd_status() {
 
   local extra_text systemctl_status_whonix_firewall_exit_code systemctl_status_whonix_firewall_output
 
-  if [ -e /run/anon-firewall/failed.status ]; then
+  if [ -e /run/whonix_firewall/failed.status ]; then
     anon_firewall_failed_file_exists=true
-    extra_text="Failure file <code>/run/anon-firewall/failed.status</code> exists!"
+    extra_text="Failure file <code>/run/whonix_firewall/failed.status</code> exists!"
   else
     anon_firewall_failed_file_exists=false
-    extra_text="Failure file <code>/run/anon-firewall/failed.status</code> does not exist, ${status_ok}"
+    extra_text="Failure file <code>/run/whonix_firewall/failed.status</code> does not exist, ${status_ok}"
   fi
 
   systemctl_status_whonix_firewall_exit_code="0"

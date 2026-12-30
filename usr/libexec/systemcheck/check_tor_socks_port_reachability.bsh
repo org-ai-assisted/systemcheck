@@ -21,7 +21,8 @@ check_tor_socks_port_reachability() {
   ## check_tor_bootstrap reports a time synchronization that does not succeed.
   if [ "${VM}" = "Whonix-Workstation" ] && [ ! -e /run/sdwdate/first_success ]; then
     local timesync_gate_setting
-    timesync_gate_setting="$(systemctl --root=/ is-enabled whonix-firewall-timesync.path 2>/dev/null)" || true
+    ## Without --root=/: the AppArmor profile does not allow reading the unit files.
+    timesync_gate_setting="$(systemctl is-enabled whonix-firewall-timesync.path 2>/dev/null)" || true
     case "${timesync_gate_setting}" in
       enabled | enabled-runtime)
         local MSG="<p>Tor SocksPort Reachability Test Result: Skipped. \

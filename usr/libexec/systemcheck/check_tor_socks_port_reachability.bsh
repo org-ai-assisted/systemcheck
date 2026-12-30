@@ -16,6 +16,22 @@ check_tor_socks_port_reachability() {
     return 0
   fi
 
+  ## Same condition as in /usr/bin/whonix_firewall. Not on Whonix-Gateway: the
+  ## socket is the one of Tor itself there, which the firewall does not block.
+  ## check_tor_bootstrap reports a time synchronization that does not succeed.
+  if [ "${VM}" = "Whonix-Workstation" ] && [ ! -e /run/sdwdate/first_success ]; then
+    local timesync_gate_setting
+    timesync_gate_setting="$(systemctl --root=/ is-enabled whonix-firewall-timesync.path 2>/dev/null)" || true
+    case "${timesync_gate_setting}" in
+      enabled | enabled-runtime)
+        local MSG="<p>Tor SocksPort Reachability Test Result: Skipped. \
+(Because the firewall blocks networking until time synchronization is done.)</p>"
+        run_if_verbose emit_message info "${MSG}"
+        return 0
+        ;;
+    esac
+  fi
+
   local SOCKS_PORT_SYSTEMCHECK
   SOCKS_PORT_SYSTEMCHECK="9110"
 
@@ -61,7 +77,7 @@ Either user has run <code>sudo service tor@default stop</code> or Gateway is sti
       EXIT_CODE="1"
     fi
   elif [ "${check_socks_port_open_test}" = "28" ]; then
-    if [ "${VM}" = "Whonix-Gateway" ]; then
+    if [ "${VM}" = "Whonix-Workstation" ]; then
       local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
 Gateway likely powered off. \
 (curl exit code: ${check_socks_port_open_test} | curl status message: ${curl_status_message})</p>"

@@ -74,6 +74,8 @@ check_ip_forwarding_disabled() {
         local MSG="<p>IP Forwarding Result: ${file_name_text} is 0, ${status_ok}</p>"
         run_if_verbose emit_message info "${MSG}"
         continue
+      elif [ "${ip_forwarding}" = "" ]; then
+        local temp="${file_name_text} could not be read."
       else
         local temp="${file_name_text} is ${ip_forwarding}."
       fi

@@ -77,12 +77,13 @@ parse_cmd_options() {
         ;;
       --journal-ignore-fixed)
         require_value "$@" || return 0
-        systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}${2:-}"$'\n'
+        ## An empty pattern would match, and thus hide, every line.
+        [ -z "${2}" ] || systemcheck_journal_ignore_fixed_cli+=( "${2}" )
         shift 2
         ;;
       --journal-ignore-match)
         require_value "$@" || return 0
-        systemcheck_journal_ignore_match_cli="${systemcheck_journal_ignore_match_cli:-}${2:-}"$'\n'
+        [ -z "${2}" ] || systemcheck_journal_ignore_match_cli+=( "${2}" )
         shift 2
         ;;
       --journal-max-lines)
@@ -131,6 +132,10 @@ parse_cmd_options() {
         ;;
       --leak-test | --leak-tests | --leaktest | --leaktests | --ip-test | --iptest | --ip-tests | --iptests)
         leak_tests="true"
+        shift
+        ;;
+      --test-audio)
+        test_audio="true"
         shift
         ;;
       --ci)

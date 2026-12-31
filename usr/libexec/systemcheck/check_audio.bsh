@@ -10,12 +10,10 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_audio() {
-  ## Don't play audible sounds unless the user asks for verbose output.
-  ##
-  ## TODO: Playing an audible sound may be a security hazard for some users,
-  ## even if `--verbose` is passed. Gate this test behind a `--test-audio`
-  ## option.
-  if [ "${verbose}" -lt "1" ]; then
+  ## An audible sound can reveal the user to people nearby.
+  if [ "${test_audio:-false}" != "true" ]; then
+    local MSG="<p>Audio Test: Skipped, because not using <code>--test-audio</code>.</p>"
+    run_if_verbose emit_message info "${MSG}"
     return 0
   fi
 
@@ -27,10 +25,8 @@ check_audio() {
   fi
 
   local audio_file
-  ## TODO: White noise is confusing, the user may think their speakers are
-  ## broken because the sound doesn't sound recognizable. complete.oga (a bell
-  ## ringing sound) might be better?
-  audio_file="/usr/share/sounds/freedesktop/stereo/audio-test-signal.oga"
+  ## A bell. 'audio-test-signal.oga' is white noise, which sounds like broken speakers.
+  audio_file="/usr/share/sounds/freedesktop/stereo/complete.oga"
 
   if ! has pw-play >/dev/null ; then
     local MSG="<p>Audio Test: Skipped. <code>pw-play</code> (PipeWire) is not installed.</p>"

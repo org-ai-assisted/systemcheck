@@ -327,8 +327,8 @@ systemcheck_main() {
   default_if_empty systemcheck_skip_functions ""
   default_if_empty systemcheck_skip_functions_cli ""
   default_if_empty systemcheck_ignore_failed_units_cli ""
-  default_if_empty systemcheck_journal_ignore_fixed_cli ""
-  default_if_empty systemcheck_journal_ignore_match_cli ""
+  systemcheck_journal_ignore_fixed_cli=()
+  systemcheck_journal_ignore_match_cli=()
   default_if_empty systemcheck_journal_max_lines_cli ""
   default_if_empty systemcheck_journal_max_lines "10000"
   default_if_empty systemcheck_journal_read_timeout "120"
@@ -338,6 +338,7 @@ systemcheck_main() {
   default_if_empty DEL_TMP ""
   default_if_empty leak_tests ""
   default_if_empty show_ip ""
+  default_if_empty test_audio "false"
   default_if_empty progressbaridx ""
   default_if_empty PROGRESS_MAIN "0"
   default_if_empty EXIT_CODE "0"

@@ -32,6 +32,10 @@ which are important for security.
 
     Show IP during Tor leak tests.
 
+  * --test-audio
+
+    Play a short, audible test sound. Without this option, no sound is played.
+
   * --gui
 
     Deactivates output auto detection. Enables gui output.

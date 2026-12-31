@@ -93,11 +93,11 @@ check_services() {
   check_type="system"
   machine_command_machine="leaprun read-systemctl-logs-failed-units"
   machine_command_pretty="leaprun read-systemctl-logs-failed-units-pretty"
-  machine_command_desc="$(leaprun_cmd_describe "systemctl --state=failed,activating,deactivating list-units" "read-systemctl-logs-failed-units-pretty")"
+  machine_command_desc="$(leaprun_cmd_describe "systemctl --no-pager --no-block --state=failed,activating,deactivating list-units" "read-systemctl-logs-failed-units-pretty")"
   systemcheck_run_function check_services_do
 
   check_type="user"
-  machine_command_machine="systemctl --user --no-legend --no-pager --no-block --state=failed,activating,deactivating list-units"
+  machine_command_machine="systemctl --user --plain --no-legend --no-pager --no-block --state=failed,activating,deactivating list-units"
   machine_command_pretty="systemctl --user --no-pager --no-block --state=failed,activating,deactivating list-units"
   machine_command_desc="$(leaprun_cmd_describe "${machine_command_pretty}")"
   systemcheck_run_function check_services_do
@@ -168,34 +168,28 @@ print_verbose_log_output_message_maybe() {
 
 apply_journal_ignore_cli() {
   ## Drop journal lines matching any --journal-ignore-fixed (fixed string) or
-  ## --journal-ignore-match (extended regexp). Returns the input unchanged
+  ## --journal-ignore-match (extended regexp), case-sensitive. Returns the input unchanged
   ## when neither CLI list is set, and empty when only whitespace survives.
   local input result journal_ignore_pattern grep_ignore_cli_command
   input="${1:-}"
-  if [ -z "${systemcheck_journal_ignore_fixed_cli:-}" ] \
-    && [ -z "${systemcheck_journal_ignore_match_cli:-}" ]; then
+  if [ "${#systemcheck_journal_ignore_fixed_cli[@]}" = "0" ] \
+    && [ "${#systemcheck_journal_ignore_match_cli[@]}" = "0" ]; then
     printf '%s' "${input}"
     return 0
   fi
   result="${input//<br>/}"
-  if [ -n "${systemcheck_journal_ignore_fixed_cli:-}" ]; then
-    ## TODO: Should we remove --ignore-case? systemd unit names are
-    ## case-sensitive.
-    grep_ignore_cli_command=(grep --invert-match --fixed-strings --ignore-case)
-    ## TODO: Is there some way to make
-    ## systemcheck_journal_ignore_{fixed,match}_cli into arrays?
-    while IFS= read -r journal_ignore_pattern; do
-      [ -n "${journal_ignore_pattern}" ] || continue
-      grep_ignore_cli_command+=(-e "${journal_ignore_pattern}")
-    done <<< "${systemcheck_journal_ignore_fixed_cli}"
+  if [ "${#systemcheck_journal_ignore_fixed_cli[@]}" != "0" ]; then
+    grep_ignore_cli_command=(grep --invert-match --fixed-strings)
+    for journal_ignore_pattern in "${systemcheck_journal_ignore_fixed_cli[@]}"; do
+      grep_ignore_cli_command+=("--regexp=${journal_ignore_pattern}")
+    done
     result="$(printf '%s\n' "${result}" | "${grep_ignore_cli_command[@]}")" || true
   fi
-  if [ -n "${systemcheck_journal_ignore_match_cli:-}" ]; then
-    grep_ignore_cli_command=(grep --invert-match --extended-regexp --ignore-case)
-    while IFS= read -r journal_ignore_pattern; do
-      [ -n "${journal_ignore_pattern}" ] || continue
-      grep_ignore_cli_command+=(-e "${journal_ignore_pattern}")
-    done <<< "${systemcheck_journal_ignore_match_cli}"
+  if [ "${#systemcheck_journal_ignore_match_cli[@]}" != "0" ]; then
+    grep_ignore_cli_command=(grep --invert-match --extended-regexp)
+    for journal_ignore_pattern in "${systemcheck_journal_ignore_match_cli[@]}"; do
+      grep_ignore_cli_command+=("--regexp=${journal_ignore_pattern}")
+    done
     result="$(printf '%s\n' "${result}" | "${grep_ignore_cli_command[@]}")" || true
   fi
   if [[ "${result}" =~ ^[[:space:]]*$ ]]; then

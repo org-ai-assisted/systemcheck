@@ -70,22 +70,30 @@ run_if_verbose() {
 }
 
 systemcheck_drop_ignored_failed_units() {
-  local text ignore_unit
+  ## $1 - output of 'systemctl --plain --no-legend list-units'
+  ##
+  ## '--plain' is required, so that the unit name is the first field:
+  ## "the output is printed as a list instead of a tree, and the bullet circles are omitted."
+  ## -- https://github.com/systemd/systemd/blob/70b5d110be7702afc4dbce012f60d49506d513da/man/systemctl.xml#L2736
+  local text line unit_name kept_lines
   text="$1"
   if [ -z "${systemcheck_ignore_failed_units_cli:-}" ]; then
     printf '%s' "${text}"
     return 0
   fi
-  # shellcheck disable=SC2086
-  for ignore_unit in ${systemcheck_ignore_failed_units_cli}; do
-    ## FIXME: This will omit units that shouldn't be omitted if one of their
-    ## descriptions contains the name of an omitted unit.
-    text="$(printf '%s\n' "${text}" | grep --invert-match --fixed-strings -- "${ignore_unit}" || true)"
-  done
-  if [[ "${text}" =~ ^[[:space:]]*$ ]]; then
-    text=""
+  kept_lines=()
+  while IFS= read -r line; do
+    read -r unit_name _ <<< "${line}"
+    if [ -z "${unit_name}" ] \
+      || [[ " ${systemcheck_ignore_failed_units_cli} " == *" ${unit_name} "* ]]; then
+      continue
+    fi
+    kept_lines+=( "${line}" )
+  done <<< "${text}"
+  if [ "${#kept_lines[@]}" = "0" ]; then
+    return 0
   fi
-  printf '%s' "${text}"
+  printf '%s\n' "${kept_lines[@]}"
 }
 
 ## Returns true if the only reason the system is degraded by
@@ -155,7 +163,7 @@ systemcheck_modules_load_ci_tolerance() {
   if [[ " ${systemcheck_ignore_failed_units_cli:-} " != *" systemd-modules-load.service "* ]]; then
     systemcheck_ignore_failed_units_cli="${systemcheck_ignore_failed_units_cli:-} systemd-modules-load.service "
   fi
-  systemcheck_journal_ignore_fixed_cli="${systemcheck_journal_ignore_fixed_cli:-}systemd-modules-load"$'\n'"Key was rejected by service"$'\n'
+  systemcheck_journal_ignore_fixed_cli+=( "systemd-modules-load" "Key was rejected by service" )
 }
 
 source_config() {
@@ -365,12 +373,7 @@ leaprun_cmd_describe() {
   ## $1 - original command
   ## $2 - optional leaprun action name
   ##
-  ## TODO: This is good for UX, but it also means that the same commands are
-  ## being written down twice; once in a privleap action, once in a
-  ## human-readable string. Thus we do not have a single source of truth.
-  ## Maybe we should get rid of this function, and just print whatever
-  ## command we actually ran? Curious users can investigate how privleap
-  ## works and determine what command was run by a particular action.
+  ## A dist-ai test checks that $1 matches the command of the privleap action.
   local underlying action
   underlying="$1"
   action="${2:-}"
@@ -390,10 +393,6 @@ remediation_instructions() {
   ## sudo-capable session (not a root shell), so sudo is shown in every case;
   ## only WHERE to run it changes.
   ## $1 - the fix command to run, WITHOUT a leading 'sudo' (added here).
-  ##
-  ## TODO: Make this GUI- vs. CLI-aware too? Then we can tell the user to
-  ## just execute "${fix_command}" in the terminal they already have open.
-  ## Will also make the message make sense on GUI-less servers.
   local fix_command
   fix_command="$1"
   if [ "${booted_in_sysmaint_session}" = "true" ]; then

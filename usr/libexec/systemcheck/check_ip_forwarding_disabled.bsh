@@ -17,7 +17,11 @@ check_ip_forwarding_disabled() {
   fi
 
   local file_list file_name
-  file_list="/proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/ip_forward"
+  ## 'ip_forward' exists for IPv4 only. The IPv6 equivalent is:
+  ## "conf/all/forwarding - BOOLEAN"
+  ## "Enable global IPv6 forwarding between all interfaces."
+  ## -- https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/Documentation/networking/ip-sysctl.rst#L2248
+  file_list="/proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/conf/all/forwarding"
 
   for file_name in ${file_list}; do
     local ip_forwarding=""
@@ -26,10 +30,10 @@ check_ip_forwarding_disabled() {
 
     if [ ! -f "${file_name}" ]; then
       local temp="${file_name} does not exist."
-      if [ "${file_name}" = "/proc/sys/net/ipv6/ip_forward" ]; then
-        ## FIXME: /proc/sys/net/ipv6/ip_forward not existing used to be
-        ## expected, because Whonix did not enable IPv6 by default. IPv6 is
-        ## now enabled by default though, should this change?
+      if [ "${file_name}" = "/proc/sys/net/ipv6/conf/all/forwarding" ]; then
+        ## Without IPv6 support in the kernel, nothing can be forwarded.
+        local MSG="<p>IP Forwarding Result: ${file_name} does not exist (IPv6 is disabled), ${status_ok}</p>"
+        run_if_verbose emit_message info "${MSG}"
         continue
       fi
     else

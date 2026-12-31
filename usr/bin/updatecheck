@@ -160,8 +160,9 @@ Please run systemcheck."
   test -e "/proc/$$/fd/${coproc_stdout_fd}" && exit 1
   test -e "/proc/$$/fd/${coproc_stderr_fd}" && exit 1
 
-  ## 'coproc' sets variable notify_send_coproc_PID.
-  ## TODO: Shellcheck does not recognize this variable being set, report a bug.
+  ## ShellCheck does not know that 'coproc' sets notify_send_coproc_PID.
+  ## "The process id of the shell spawned to execute the coprocess is available as the value of the variable NAME_PID."
+  ## -- https://www.gnu.org/software/bash/manual/html_node/Coprocesses.html (bash 5.2)
   # shellcheck disable=SC2154
   true "INFO: notify_send_coproc_PID: ${notify_send_coproc_PID}"
   true "INFO: Waiting for notify_send_coproc_PID..."

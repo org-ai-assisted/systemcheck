@@ -26,14 +26,8 @@ check_tor_config_do() {
     return 0
   fi
 
-  ## XXX:
-  ## No longer running:
-  ## sudo -u debian-tor tor --verify-config -f /usr/share/tor/tor-service-defaults-torrc
-  ## Too many warnings for /usr/share/tor/tor-service-defaults-torrc since:
-  ## tor 0.2.6.8-5~d80.jessie+1
-  ## (You configured a non-loopback address [...])
-
-  ## This has a /etc/sudoers.d exception.
+  ## Tor's defaults file is not checked separately, because Tor warns about its
+  ## intended non-loopback addresses.
   tor_verify_config_output="$(leaprun tor-verify-config 2>&1)" || tor_verify_config_exit_code="$?"
   tor_verify_config_output="$(sanitize-string -- 8192 "${tor_verify_config_output}")"
   tor_verify_config_output="$(br_add "${tor_verify_config_output}")"

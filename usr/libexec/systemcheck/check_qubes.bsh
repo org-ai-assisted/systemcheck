@@ -43,9 +43,9 @@ ${if_you_know_what_you_are_doing_msg}</p>"
     return 0
   fi
 
-  ## Without a netvm, /qubes-ip does not exist. That is handled below.
-  if { [ "${qubesdb_read_qubes_ip_exit_code}" = "0" ] \
-    || [ "${qubes_ip}" != "Failed to read /qubes-ip" ]; } && ! [[ "${qubes_ip}" =~ \
+  ## Without a netvm, /qubes-ip does not exist and qubesdb-read exits 2. That is
+  ## handled below. Other read errors exit 1, with the same text.
+  if [ "${qubesdb_read_qubes_ip_exit_code}" != "2" ] && ! [[ "${qubes_ip}" =~ \
     ^(([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])$ ]]; then
     local if_you_know_what_you_are_doing_msg
     if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"

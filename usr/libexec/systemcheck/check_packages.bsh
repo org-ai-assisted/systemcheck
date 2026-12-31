@@ -111,35 +111,28 @@ check_unwanted_packages() {
   local unwanted_package_patterns
   unwanted_packages_list=""
   unwanted_packages_counter="0"
-  for unwanted_package in ${systemcheck_unwanted_package} ; do
-    dpkg_query_result="$(dpkg-query --show --showformat='${Status}\n' "${unwanted_package}" 2>/dev/null)" || true
-    ## dpkg_query_result example:
-    ## when installed           : install ok installed
-    ## when not fully installed : install ok unpacked
-    ## when removed             : deinstall ok config-files
-    ## when purged, no stdout
-    read -r first _ <<< "${dpkg_query_result}"
-    if [ "install" = "${first}" ]; then
-      unwanted_packages_counter="$(( ${unwanted_packages_counter} + 1 ))"
-      unwanted_packages_list+="${unwanted_package} "
-    fi
-  done
 
   ## 'read' instead of an unquoted variable, so that the shell does not expand
   ## the patterns to file names.
-  read -r -d '' -a unwanted_package_patterns <<< "${systemcheck_unwanted_package_match:-}" || true
+  read -r -d '' -a unwanted_package_patterns \
+    <<< "${systemcheck_unwanted_package:-} ${systemcheck_unwanted_package_match:-}" || true
   ## Without a pattern, dpkg-query would list all packages.
   if [ "${#unwanted_package_patterns[@]}" != "0" ]; then
+    ## One query for names and patterns, so that no package is listed twice.
+    ##
     ## 'binary:Package' includes the architecture where the name alone is
     ## ambiguous, so that the suggested purge command removes the right package.
     dpkg_query_result="$(dpkg-query --show --showformat='${Status} ${binary:Package}\n' -- "${unwanted_package_patterns[@]}" 2>/dev/null)" || true
+    ## dpkg_query_result example:
+    ## when installed           : install ok installed stardict
+    ## when not fully installed : install ok unpacked stardict
+    ## when removed             : deinstall ok config-files stardict
+    ## when purged, no stdout
     while read -r first _ _ unwanted_package; do
-      if [ "install" != "${first}" ] \
-        || [[ " ${unwanted_packages_list} " == *" ${unwanted_package} "* ]]; then
-        continue
+      if [ "install" = "${first}" ]; then
+        unwanted_packages_counter="$(( unwanted_packages_counter + 1 ))"
+        unwanted_packages_list+="${unwanted_package} "
       fi
-      unwanted_packages_counter="$(( ${unwanted_packages_counter} + 1 ))"
-      unwanted_packages_list+="${unwanted_package} "
     done <<< "${dpkg_query_result}"
   fi
 

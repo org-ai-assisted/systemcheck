@@ -10,9 +10,9 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 ## style-ok: no-tmp-hardcode - this code checks the value of $TMP-family vars.
 
-## TODO: Should we always run all checks rather than returning as soon as one
-## fails?
-
+## Wrong variables do not affect the directories, so both are reported. The
+## directories are nested: once one is unsafe, a result about those inside it
+## would mean nothing.
 check_tempdir() {
   local id_of_user tmpdir_base tmpdir_base_parent tmpdir_expected var bad_vars status_text
   status_text="Temporary Directory Test Result"
@@ -34,7 +34,6 @@ check_tempdir() {
     emit_status_line warning "${status_text}" "" orange "Wrong" \
       "Some temp dir variables are not set to <code>${tmpdir_expected}</code> but should be: ${bad_vars}"
     EXIT_CODE="1"
-    return 0
   fi
 
   ## Check that /tmp is the right kind of object and has proper ownership and
@@ -74,6 +73,8 @@ check_tempdir() {
     return 0
   fi
 
-  run_if_verbose emit_status_line info "${status_text}" "" green "${status_ok}"
+  if [ -z "${bad_vars}" ]; then
+    run_if_verbose emit_status_line info "${status_text}" "" green "${status_ok}"
+  fi
   return 0
 }

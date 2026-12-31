@@ -14,10 +14,10 @@ check_package_manager_running() {
   ## Wait for a running apt/dpkg to finish, but never block the whole run
   ## forever if a lock is held. Package operations can legitimately be long, so
   ## the cap is generous and overridable via systemcheck_package_manager_wait_max.
-  is_whole_number "${systemcheck_package_manager_wait_max:-}" || systemcheck_package_manager_wait_max=''
+  is_whole_number_int64 "${systemcheck_package_manager_wait_max:-}" || systemcheck_package_manager_wait_max=''
   default_if_empty systemcheck_package_manager_wait_max "1200"
   if [ "${systemcheck_package_manager_wait_max}" -ge "120" ]; then
-    wait_time="$(( ( systemcheck_package_manager_wait_max + 59 ) / 60 )) minutes"
+    wait_time="$(( ( systemcheck_package_manager_wait_max - 1 ) / 60 + 1 )) minutes"
   else
     wait_time="${systemcheck_package_manager_wait_max} seconds"
   fi

@@ -9,6 +9,21 @@
 ## style-ok: no-strict
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
+add_journal_ignore_patterns() {
+  ## $1 - name of the array to append to
+  ## $2 - pattern, or several, one per line
+  ##
+  ## Skip empty lines: to grep, an empty pattern matches, and thus hides, every
+  ## journal line.
+  local -n pattern_list="$1"
+  local pattern
+  while IFS= read -r pattern; do
+    if [ -n "${pattern}" ]; then
+      pattern_list+=( "${pattern}" )
+    fi
+  done <<< "$2"
+}
+
 parse_cmd_options() {
   ## If systemcheck is run without command line arguments,
   ## $1 will not exist.
@@ -77,13 +92,12 @@ parse_cmd_options() {
         ;;
       --journal-ignore-fixed)
         require_value "$@" || return 0
-        ## An empty pattern would match, and thus hide, every line.
-        [ -z "${2}" ] || systemcheck_journal_ignore_fixed_cli+=( "${2}" )
+        add_journal_ignore_patterns systemcheck_journal_ignore_fixed_cli "${2}"
         shift 2
         ;;
       --journal-ignore-match)
         require_value "$@" || return 0
-        [ -z "${2}" ] || systemcheck_journal_ignore_match_cli+=( "${2}" )
+        add_journal_ignore_patterns systemcheck_journal_ignore_match_cli "${2}"
         shift 2
         ;;
       --journal-max-lines)

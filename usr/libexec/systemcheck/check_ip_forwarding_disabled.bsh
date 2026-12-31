@@ -16,7 +16,7 @@ check_ip_forwarding_disabled() {
     return 0
   fi
 
-  local file_name
+  local file_name file_name_text
   local -a file_list
   ## 'ip_forward' exists for IPv4 only. The IPv6 equivalent is:
   ## "conf/all/forwarding - BOOLEAN"
@@ -33,8 +33,10 @@ check_ip_forwarding_disabled() {
   ## "conf/all/forwarding"
   ## -- https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/Documentation/networking/ip-sysctl.rst#L2598-L2599
   for file_name in /proc/sys/net/ipv4/conf/*/forwarding /proc/sys/net/ipv6/conf/*/force_forwarding; do
-    ## Not interfaces, and not used when the kernel forwards a packet.
-    if [[ "${file_name}" == */conf/all/* ]] || [[ "${file_name}" == */conf/default/* ]]; then
+    ## 'default' is checked because every new interface starts with its value.
+    ## 'all' is not: for IPv4 it is the same setting as 'ip_forward', for IPv6 it
+    ## is not used when the kernel forwards a packet.
+    if [[ "${file_name}" == */conf/all/* ]]; then
       continue
     fi
     if [ -f "${file_name}" ]; then
@@ -46,12 +48,14 @@ check_ip_forwarding_disabled() {
     local ip_forwarding=""
     local temp=""
     local MSG=""
+    ## Contains the name of an interface.
+    file_name_text="$(sanitize-string -- 255 "${file_name}")"
 
     if [ ! -f "${file_name}" ]; then
-      local temp="${file_name} does not exist."
+      local temp="${file_name_text} does not exist."
       if [ "${file_name}" = "/proc/sys/net/ipv6/conf/all/forwarding" ]; then
         ## Without IPv6 support in the kernel, nothing can be forwarded.
-        local MSG="<p>IP Forwarding Result: ${file_name} does not exist (IPv6 is disabled), ${status_ok}</p>"
+        local MSG="<p>IP Forwarding Result: ${file_name_text} does not exist (IPv6 is disabled), ${status_ok}</p>"
         run_if_verbose emit_message info "${MSG}"
         continue
       fi
@@ -60,23 +64,20 @@ check_ip_forwarding_disabled() {
         continue
       fi
     else
-      ip_forwarding="$(cat "${file_name}")" || true
+      ip_forwarding="$(cat "${file_name}" 2>/dev/null)" || true
       if [ "${ip_forwarding}" = "" ] && [ ! -f "${file_name}" ]; then
         continue
       fi
       ip_forwarding="$(sanitize-string -- 255 "${ip_forwarding}")"
 
       if [ "${ip_forwarding}" = "0" ]; then
-        local MSG="<p>IP Forwarding Result: ${file_name} is 0, ${status_ok}</p>"
+        local MSG="<p>IP Forwarding Result: ${file_name_text} is 0, ${status_ok}</p>"
         run_if_verbose emit_message info "${MSG}"
         continue
       else
-        local temp="${file_name} is ${ip_forwarding}."
+        local temp="${file_name_text} is ${ip_forwarding}."
       fi
     fi
-
-    ## Contains the name of an interface.
-    temp="$(sanitize-string -- 255 "${temp}")"
 
     if [ "${NO_EXIT_ON_IP_FORWARDING_DETECTION}" = "1" ]; then
       local MSG="IP Forwarding Result: ${temp}"

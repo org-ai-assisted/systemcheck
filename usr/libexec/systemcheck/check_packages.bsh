@@ -103,12 +103,13 @@ Make sure any of the following meta packages is installed.<br>
 <br>${if_you_know_what_you_are_doing_msg}</p>"
 
   EXIT_CODE="1"
-  ## TODO: Maybe this should be an error rather than a warning?
   emit_message warning "${MSG}"
 }
 
 check_unwanted_packages() {
   local unwanted_package unwanted_packages_list unwanted_packages_counter dpkg_query_result first
+  local unwanted_package_patterns
+  unwanted_packages_list=""
   unwanted_packages_counter="0"
   for unwanted_package in ${systemcheck_unwanted_package} ; do
     dpkg_query_result="$(dpkg-query --show --showformat='${Status}\n' "${unwanted_package}" 2>/dev/null)" || true
@@ -123,6 +124,22 @@ check_unwanted_packages() {
       unwanted_packages_list+="${unwanted_package} "
     fi
   done
+
+  ## 'read' instead of an unquoted variable, so that the shell does not expand
+  ## the patterns to file names.
+  read -r -d '' -a unwanted_package_patterns <<< "${systemcheck_unwanted_package_match:-}" || true
+  ## Without a pattern, dpkg-query would list all packages.
+  if [ "${#unwanted_package_patterns[@]}" != "0" ]; then
+    dpkg_query_result="$(dpkg-query --show --showformat='${Status} ${Package}\n' -- "${unwanted_package_patterns[@]}" 2>/dev/null)" || true
+    while read -r first _ _ unwanted_package; do
+      if [ "install" != "${first}" ] \
+        || [[ " ${unwanted_packages_list} " == *" ${unwanted_package} "* ]]; then
+        continue
+      fi
+      unwanted_packages_counter="$(( ${unwanted_packages_counter} + 1 ))"
+      unwanted_packages_list+="${unwanted_package} "
+    done <<< "${dpkg_query_result}"
+  fi
 
   if [ "${unwanted_packages_counter}" = "0" ]; then
     local MSG="<p>${PROJECT_NAME} Unwanted Packages Test Result: None found, ${status_ok}</p>"
@@ -158,7 +175,6 @@ ${packages_help_msg}
 <br>See also: ${see_also_link}
 <br>${if_you_know_what_you_are_doing_msg}</p>"
   EXIT_CODE="1"
-  ## TODO: Maybe this should be an error rather than a warning?
   emit_message warning "${MSG}"
 }
 

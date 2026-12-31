@@ -130,7 +130,9 @@ check_unwanted_packages() {
   read -r -d '' -a unwanted_package_patterns <<< "${systemcheck_unwanted_package_match:-}" || true
   ## Without a pattern, dpkg-query would list all packages.
   if [ "${#unwanted_package_patterns[@]}" != "0" ]; then
-    dpkg_query_result="$(dpkg-query --show --showformat='${Status} ${Package}\n' -- "${unwanted_package_patterns[@]}" 2>/dev/null)" || true
+    ## 'binary:Package' includes the architecture where the name alone is
+    ## ambiguous, so that the suggested purge command removes the right package.
+    dpkg_query_result="$(dpkg-query --show --showformat='${Status} ${binary:Package}\n' -- "${unwanted_package_patterns[@]}" 2>/dev/null)" || true
     while read -r first _ _ unwanted_package; do
       if [ "install" != "${first}" ] \
         || [[ " ${unwanted_packages_list} " == *" ${unwanted_package} "* ]]; then

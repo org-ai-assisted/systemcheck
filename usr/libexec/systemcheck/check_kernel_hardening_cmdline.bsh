@@ -76,8 +76,16 @@ check_kernel_hardening_cmdline() {
     return 0
   fi
 
-  ## For 'key=value' style parameters, the last occurrence wins.
-  ## TODO-HUMAN-REVIEWER-ONLY: Verify that the kernel behaves this way.
+  ## For 'key=value' style parameters, compare the last occurrence.
+  ##
+  ## Known issue: the kernel passes every occurrence to the handler of the
+  ## parameter, so the last one does not always win. 'iommu=off iommu=force' is
+  ## reported as "Present", but leaves the IOMMU off: "off" sets a flag that
+  ## "force" does not reset.
+  ## "if (!strncmp(p, "off", 3))"
+  ## "no_iommu = 1;"
+  ## -- https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/x86/kernel/pci-dma.c#L123-L127
+  ## https://github.com/Kicksecure/systemcheck/issues/10
   local -a cmdline_words
   read -r -a cmdline_words <<< "${kernel_cmdline}"
   local -A cmdline_last_value=()

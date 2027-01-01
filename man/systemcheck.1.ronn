@@ -20,6 +20,9 @@ which are important for security.
     Verbose output. Outputs results from tests that succeeded, that would
     otherwise only complain if there was an issue.
 
+    Use it twice to also list every missing mount option if
+    `remount-secure.service` is disabled.
+
   * -e, --debug
 
     Debug output. Enables xtrace and enables curl output.

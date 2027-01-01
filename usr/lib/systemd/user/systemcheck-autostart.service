@@ -8,9 +8,5 @@ Description=System health checker (user service)
 Type=exec
 ExecStart=systemcheck --autostart
 RemainAfterExit=true
-## 75: lockfile.sh, another systemcheck of this user is running already. A full
-## run includes the autostart checks. As a failed unit, this one would be
-## reported as an issue by that very run.
-SuccessExitStatus=75
 
 Environment=SYSTEMCHECK_AUTOSTART_CONFINE=true

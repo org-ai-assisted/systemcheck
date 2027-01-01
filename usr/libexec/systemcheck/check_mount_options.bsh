@@ -36,7 +36,7 @@ $(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
       fi
       ;;
     *)
-      emit_status_line info "${level_status_text}" "${link}" orange "Indeterminate" \
+      emit_status_line info "${level_status_text}" "${link}" orange "Indeterminate." \
         "Could not read the level via <code>leaprun remount-secure-level</code>."
       if [ "${ci:-false}" = "true" ]; then
         EXIT_CODE="1"
@@ -57,7 +57,7 @@ $(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
   if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
 
   if [ -z "${deviation_list_str}" ]; then
-    emit_status_line warning "${status_text}" "${link}" orange "Indeterminate" \
+    emit_status_line warning "${status_text}" "${link}" orange "Indeterminate." \
       "Could not verify mount options via <code>remount-secure --check</code> (exit ${rc}).
 ${if_you_know_what_you_are_doing_msg}"
     EXIT_CODE="1"
@@ -80,7 +80,7 @@ To list all deviations, run: <code>systemcheck --verbose --verbose</code>"
     fi
     body="${body}
 ${if_you_know_what_you_are_doing_msg}"
-    emit_status_line warning "${status_text}" "${link}" orange "Not enabled" "${body}"
+    emit_status_line warning "${status_text}" "${link}" orange "Not enabled." "${body}"
     EXIT_CODE="1"
     return 0
   fi
@@ -88,7 +88,7 @@ ${if_you_know_what_you_are_doing_msg}"
   body="One or more mountpoints lack the expected hardening mount options:
 ${deviation_list_str}
 ${if_you_know_what_you_are_doing_msg}"
-  emit_status_line warning "${status_text}" "${link}" orange "Not hardened" "${body}"
+  emit_status_line warning "${status_text}" "${link}" orange "Not hardened." "${body}"
   EXIT_CODE="1"
   return 0
 }

@@ -74,7 +74,7 @@ check_tempdir() {
   fi
 
   if [ -z "${bad_vars}" ]; then
-    run_if_verbose emit_status_line info "${status_text}" "" green "${status_ok}"
+    run_if_verbose emit_status_line info "${status_text}" "" green "OK."
   fi
   return 0
 }

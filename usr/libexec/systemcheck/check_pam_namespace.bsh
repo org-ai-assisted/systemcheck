@@ -43,6 +43,6 @@ check_pam_namespace() {
     return 0
   fi
 
-  run_if_verbose emit_status_line info "${status_text}" "" green "${status_ok}"
+  run_if_verbose emit_status_line info "${status_text}" "" green "OK."
   return 0
 }

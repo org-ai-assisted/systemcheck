@@ -29,10 +29,10 @@ $(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
   case "${level}" in
     3)
       if [ "${VM}" = "Whonix-Workstation" ]; then
-        emit_status_line info "${level_status_text}" "${level_link}" green "${status_ok}" \
+        emit_status_line info "${level_status_text}" "${level_link}" green "OK." \
           "Security level 3 (most restrictive). Tor Browser does not start at this security level. To use Tor Browser, choose security level 2. See also: ${tor_browser_link}"
       else
-        emit_status_line info "${level_status_text}" "${level_link}" green "${status_ok}" \
+        emit_status_line info "${level_status_text}" "${level_link}" green "OK." \
           "Security level 3 (most restrictive)."
       fi
       ;;
@@ -66,7 +66,7 @@ $(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
   audit_output="$(leaprun remount-secure-check 2>&1)" || rc=$?
 
   if [ "${rc}" = "0" ]; then
-    run_if_verbose emit_status_line info "${status_text}" "${link}" green "${status_ok}"
+    run_if_verbose emit_status_line info "${status_text}" "${link}" green "OK."
     return 0
   fi
 

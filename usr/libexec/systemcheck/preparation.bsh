@@ -612,10 +612,10 @@ qubes_instructions_set() {
     ## https://github.com/Kicksecure/systemcheck/issues/11
     qubes_title_extra=" | ${qubes_base_template} DispVM ${qubes_vm_type}"
     update_where="the TemplateVM that your disposable template '<code>${qubes_base_template}</code>' is based on (see dom0 - Qubes VM Manager - column 'Template'), or '<code>${qubes_base_template}</code>' itself if it is a StandaloneVM"
-    persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: the one that '<code>${qubes_base_template}</code>' is based on -"
+    persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: the one that '<code>${qubes_base_template}</code>' is based on, or '<code>${qubes_base_template}</code>' itself if it is a StandaloneVM -"
     qubes_template_shutdown_help="<br>3. Shutdown that VM. (dom0 - Qubes VM Manager - right click it - Shutdown VM)
 <br>4. Shutdown this disposable. Then start it again or start a new one."
-    qubes_template_shutdown_sentence="Then shut down the Template and this disposable, and start the disposable again or start a new one."
+    qubes_template_shutdown_sentence="Then shut down that VM and this disposable, and start the disposable again or start a new one."
     return 0
   fi
 

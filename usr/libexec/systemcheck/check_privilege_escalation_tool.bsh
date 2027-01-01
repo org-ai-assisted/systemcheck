@@ -28,7 +28,7 @@ check_privleap_group_membership() {
   if [ "${in_privleap_group}" = 'true' ]; then
     run_if_verbose emit_status_line info "Account '${who_ami}' present in group 'privleap'" "" green "Yes"
   else
-    run_if_verbose emit_status_line info "Account '${who_ami}' present in group 'privleap'" "" orange "No" "(OK)"
+    run_if_verbose emit_status_line info "Account '${who_ami}' present in group 'privleap'" "" orange "No" "(no action needed)"
   fi
 
   who_ami_uid="$(id -u "${who_ami}")" || who_ami_uid="NO_UID"

@@ -74,7 +74,7 @@ check_debian_eol() {
     return 0
   elif (( current_timestamp < os_lts_eol_timestamp )); then
     EXIT_CODE="1"
-    emit_status_line warning "${status_text}" "${link_eol}" orange "LTS support" "(until ${os_lts_eol_date})
+    emit_status_line warning "${status_text}" "${link_eol}" red "LTS" "(long-term support only, until ${os_lts_eol_date})
 You should consider upgrading to a newer version of ${PROJECT_NAME} soon."
   else
     EXIT_CODE="1"

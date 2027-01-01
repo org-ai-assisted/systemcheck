@@ -11,7 +11,7 @@
 
 check_tirdad_module() {
   local link_tirdad help_msg only_if_verbose output_type crit_issue \
-    help_link_sb status_text
+    help_link_sb status_text status_color
   if [ "${silent}" -ge "4" ]; then
     true "silent is ${silent}. Skipping ${FUNCNAME[0]}."
     return 0
@@ -78,6 +78,10 @@ check_tirdad_module() {
       EXIT_CODE="1"
     fi
 
-    emit_status_line "${output_type}" "${status_text}" "${link_tirdad}" orange "Disabled" "${help_msg}"
+    status_color="orange"
+    if [ "${output_type}" = "warning" ]; then
+      status_color="red"
+    fi
+    emit_status_line "${output_type}" "${status_text}" "${link_tirdad}" "${status_color}" "Disabled" "${help_msg}"
   fi
 }

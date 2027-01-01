@@ -31,8 +31,8 @@ check_tempdir() {
     fi
   done
   if [ -n "${bad_vars}" ]; then
-    emit_status_line warning "${status_text}" "" orange "Wrong" \
-      "Some temp dir variables are not set to <code>${tmpdir_expected}</code> but should be: ${bad_vars}"
+    emit_status_line warning "${status_text}" "" red "Wrong" \
+      "- some temp dir variables are not set to <code>${tmpdir_expected}</code> but should be: ${bad_vars}"
     EXIT_CODE="1"
   fi
 
@@ -44,8 +44,8 @@ check_tempdir() {
     || ! systemcheck_stat_critical "${tmpdir_base_parent}" \
     || ! [ "${st_uid}" = '0' ] \
     || ! [ "${st_mode}" = '1777' ]; then
-    emit_status_line warning "${status_text}" "" orange "Unsafe" \
-      "The parent temp directory <code>${tmpdir_base_parent}</code> must be a non-symlink directory owned by <code>root</code> and with permissions set to <code>1777</code>."
+    emit_status_line warning "${status_text}" "" red "Unsafe" \
+      "- the parent temp directory <code>${tmpdir_base_parent}</code> must be a non-symlink directory owned by <code>root</code> and with permissions set to <code>1777</code>."
     EXIT_CODE="1"
     return 0
   fi
@@ -58,8 +58,8 @@ check_tempdir() {
     || ! systemcheck_stat_critical "${tmpdir_base}" \
     || ! [ "${st_uid}" = '0' ] \
     || ! [ "${st_mode}" = '711' ]; then
-    emit_status_line warning "${status_text}" "" orange "Unsafe" \
-      "The temp base directory <code>${tmpdir_base}</code> must be a non-symlink directory owned by <code>root</code> and with permissions set to <code>711</code>."
+    emit_status_line warning "${status_text}" "" red "Unsafe" \
+      "- the temp base directory <code>${tmpdir_base}</code> must be a non-symlink directory owned by <code>root</code> and with permissions set to <code>711</code>."
     EXIT_CODE="1"
     return 0
   fi
@@ -67,8 +67,8 @@ check_tempdir() {
   if test -L "${tmpdir_expected}" || ! test -d "${tmpdir_expected}" \
     || ! test -O "${tmpdir_expected}" \
     || ! [ "$(stat --format='%a' -- "${tmpdir_expected}")" = '700' ]; then
-    emit_status_line warning "${status_text}" "" orange "Unsafe" \
-      "<code>${tmpdir_expected}</code> must be a non-symlink directory owned by this account with permissions set to <code>700</code>."
+    emit_status_line warning "${status_text}" "" red "Unsafe" \
+      "- <code>${tmpdir_expected}</code> must be a non-symlink directory owned by this account with permissions set to <code>700</code>."
     EXIT_CODE="1"
     return 0
   fi

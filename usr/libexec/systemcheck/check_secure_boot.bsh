@@ -39,8 +39,7 @@ check_secure_boot() {
   fi
 
   if ! [ -d /sys/firmware/efi ]; then
-    run_if_verbose emit_status_line info "Firmware" "${link_sb}" orange "BIOS, Secure Boot unavailable
-
+    run_if_verbose emit_status_line info "Secure Boot" "${link_sb}" orange "Unavailable" "(firmware: BIOS)
 ${reason}"
     return 0
   fi
@@ -64,16 +63,15 @@ ${reason}"
     ## (consumed by check_tirdad_module.bsh) to false.
     secure_boot_status_enabled=false
     mokutil_output="$(sanitize-string -- 8192 "${mokutil_output}")"
-    run_if_verbose emit_message warning "Unable to detect Secure Boot status!
-
+    run_if_verbose emit_status_line warning "Secure Boot" "${link_sb}" red "Unknown" "(could not detect the Secure Boot status, firmware: UEFI)
 Debugging information:
 mokutil_output: '${mokutil_output}'"
   fi
 
   if [ "${secure_boot_status_enabled}" = 'true' ]; then
-    run_if_verbose emit_status_line info "Firmware" "${link_sb}" green "UEFI, Secure Boot enabled"
-  else
-    run_if_verbose emit_status_line info "Firmware" "${link_sb}" orange "UEFI, Secure Boot disabled"
+    run_if_verbose emit_status_line info "Secure Boot" "${link_sb}" green "Enabled" "(firmware: UEFI)"
+  elif [ "${secure_boot_enabled_check_retcode}" = '1' ]; then
+    run_if_verbose emit_status_line info "Secure Boot" "${link_sb}" orange "Disabled" "(firmware: UEFI)"
   fi
 
   if [ "${mokutil_present}" = 'y' ]; then
@@ -116,12 +114,12 @@ mokutil output: '${mokutil_output}'"
       && [ -L "${shim_mok_private_file}" ] \
       && [ "$(readlink "${shim_mok_public_file}")" = "${dkms_mok_public_file}" ] \
       && [ "$(readlink "${shim_mok_private_file}")" = "${dkms_mok_private_file}" ]; then
-      run_if_verbose emit_status_line info "Shim module signing keys" "" green "Set up"
+      run_if_verbose emit_status_line info "Shim module signing keys check" "" green "OK."
     else
-      run_if_verbose emit_status_line info "Shim module signing keys" "" orange "Not symlinked to DKMS keys"
+      run_if_verbose emit_status_line info "Shim module signing keys check" "" orange "Unlinked" "(not symlinked to the DKMS keys)"
     fi
   else
-    run_if_verbose emit_status_line info "Shim module signing keys" "" orange "Absent"
+    run_if_verbose emit_status_line info "Shim module signing keys check" "" orange "Absent"
   fi
 }
 

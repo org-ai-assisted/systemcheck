@@ -20,8 +20,8 @@ check_pam_namespace() {
   mountinfo_source="${pam_namespace_mountinfo_source:-/proc/self/mountinfo}"
 
   if [ ! -r "${mountinfo_source}" ]; then
-    emit_status_line warning "${status_text}" "" orange "Unknown" \
-      "<code>${mountinfo_source}</code> is unreadable, per-user temporary directory isolation could not be verified."
+    emit_status_line warning "${status_text}" "" red "Unknown" \
+      "- <code>${mountinfo_source}</code> is unreadable, per-user temporary directory isolation could not be verified."
     EXIT_CODE="1"
     return 0
   fi
@@ -37,8 +37,8 @@ check_pam_namespace() {
   done
 
   if [ -n "${bad_dirs}" ]; then
-    emit_status_line warning "${status_text}" "" orange "Unsafe" \
-      "Not isolated between users (<code>pam_namespace</code> inactive): ${bad_dirs}."
+    emit_status_line warning "${status_text}" "" red "Unsafe" \
+      "- not isolated between users (<code>pam_namespace</code> inactive): ${bad_dirs}."
     EXIT_CODE="1"
     return 0
   fi

@@ -19,10 +19,10 @@ check_su_access() {
     && [ "${st_mode}" = '744' ] \
     && [ "${st_uid}" = '0' ] \
     && [ "${st_gid}" = '0' ]; then
-    run_if_verbose emit_status_line info "${status_text}" "${link_su}" green "Locked down" "- only account <code>root</code> can use <code>su</code>."
+    run_if_verbose emit_status_line info "${status_text}" "${link_su}" green "Restricted" "- only account <code>root</code> can use <code>su</code>."
     return 0
   fi
 
-  emit_status_line info "${status_text}" "${link_su}" orange "Not locked down" "- accounts other than <code>root</code> may be able to use <code>su</code>."
+  emit_status_line info "${status_text}" "${link_su}" orange "Unrestricted" "- accounts other than <code>root</code> may be able to use <code>su</code>."
   return 0
 }

@@ -410,7 +410,7 @@ remediation_instructions_persistent() {
   ## $1 - the fix command to run, WITHOUT a leading 'sudo' (added here).
   ## $2 - optional: what to do afterwards where the command is run in this VM.
   if [ "${qubes_detected}" = "true" ] && [ "${qubes_vm_persistence}" != "full" ]; then
-    printf '%s' "To fix, open a terminal in the Template (${persistent_changes_start_menu_instructions_first_part} Terminal) and run:<blockquote><code>sudo $1</code></blockquote>Then shut down the Template and restart <code>${qubes_name_of_vm}</code>."
+    printf '%s' "To fix, open a terminal in the Template (${persistent_changes_start_menu_instructions_first_part} Terminal) and run:<blockquote><code>sudo $1</code></blockquote>${qubes_template_shutdown_sentence}"
     return 0
   fi
   remediation_instructions "$1"
@@ -574,6 +574,64 @@ determine_project_name() {
   fi
 }
 
+qubes_instructions_set() {
+  ## Set the texts that tell the user in which qube to do something.
+  ##
+  ## sets: qubes_title_extra
+  ## sets: update_where
+  ## sets: persistent_changes_start_menu_instructions_first_part
+  ## sets: start_menu_instructions_system_first_part
+  ## sets: qubes_template_shutdown_help - last steps of a change in the Template
+  ## sets: qubes_template_shutdown_sentence - the same, as a sentence
+  qubes_template_shutdown_help=""
+  qubes_template_shutdown_sentence=""
+
+  if test -f /run/qubes/this-is-templatevm ; then
+    qubes_title_extra=" | TemplateVM"
+    update_where="this TemplateVM ('<code>${qubes_name_of_vm}</code>')"
+    persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_name_of_vm}</code> -"
+    start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
+    return 0
+  fi
+
+  if [ "${qubes_vm_persistence}" = "full" ]; then
+    qubes_title_extra=" | Standalone ${qubes_vm_type}"
+    update_where="this StandaloneVM ('<code>${qubes_name_of_vm}</code>')"
+    persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Domain: <code>${qubes_name_of_vm}</code> -"
+    start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
+    return 0
+  fi
+
+  start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
+
+  if [ "${qubes_vm_persistence}" = "none" ]; then
+    ## In a disposable, 'qubes_base_template' is the disposable template. That is
+    ## usually an App Qube, which loses changes outside of the home folder. Qubes
+    ## does not tell a disposable the name of the Template below it, or whether the
+    ## disposable template is a StandaloneVM, which has none.
+    ## https://github.com/Kicksecure/systemcheck/issues/11
+    qubes_title_extra=" | ${qubes_base_template} DispVM ${qubes_vm_type}"
+    update_where="the TemplateVM that your disposable template '<code>${qubes_base_template}</code>' is based on (see dom0 - Qubes VM Manager - column 'Template'), or '<code>${qubes_base_template}</code>' itself if it is a StandaloneVM"
+    persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: the one that '<code>${qubes_base_template}</code>' is based on -"
+    qubes_template_shutdown_help="<br>3. Shutdown that VM. (dom0 - Qubes VM Manager - right click it - Shutdown VM)
+<br>4. Shutdown this disposable. Then start it again or start a new one."
+    qubes_template_shutdown_sentence="Then shut down the Template and this disposable, and start the disposable again or start a new one."
+    return 0
+  fi
+
+  if [ "${qubes_vm_persistence}" = "rw-only" ]; then
+    qubes_title_extra=" | ${qubes_base_template} TemplateBased ${qubes_vm_type}"
+    update_where="your '<code>${qubes_base_template}</code>' TemplateVM"
+  else
+    qubes_title_extra=" | Unknown Qubes VM Type"
+    update_where="your '<code>${qubes_base_template}</code>' TemplateVM (VM type could not be determined)"
+  fi
+  persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
+  qubes_template_shutdown_help="<br>3. Shutdown your TemplateVM. (dom0 - Qubes VM Manager - right click '<code>${qubes_base_template}</code>' - Shutdown VM)
+<br>4. Shutdown and restart this TemplateBased <code>${qubes_vm_type}</code>. (dom0 - Qubes VM Manager - right click '<code>${qubes_name_of_vm}</code>' - Shutdown VM)"
+  qubes_template_shutdown_sentence="Then shut down the Template and restart <code>${qubes_name_of_vm}</code>."
+}
+
 preparation() {
   ## For package 'msgcollector' function 'msgdispatcher_init'.
   [ -v who_ami ] || who_ami="$(whoami)"
@@ -687,40 +745,13 @@ preparation() {
     ## - 'none' (DispVM).
     qubes_vm_persistence="$(qubesdb-read /qubes-vm-persistence)" || true
 
-    ## '/qubes-base-template outputs for example:
+    ## '/qubes-base-template' outputs for example:
     ## whonix-gw-14
     ## whonix-ws-14
     qubes_base_template="$(qubesdb-read /qubes-base-template)" || true
     qubes_base_template="$(sanitize-string -- 255 "${qubes_base_template}")"
 
-    if test -f /run/qubes/this-is-templatevm ; then
-      qubes_title_extra=" | TemplateVM"
-      update_where="this TemplateVM ('<code>${qubes_name_of_vm}</code>')"
-      persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_name_of_vm}</code> -"
-      start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
-    else
-      if [ "${qubes_vm_persistence}" = "full" ]; then
-        qubes_title_extra=" | Standalone ${qubes_vm_type}"
-        update_where="this StandaloneVM ('<code>${qubes_name_of_vm}</code>')"
-        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Domain: <code>${qubes_name_of_vm}</code> -"
-        start_menu_instructions_system_first_part="${persistent_changes_start_menu_instructions_first_part}"
-      elif [ "${qubes_vm_persistence}" = "rw-only" ]; then
-        qubes_title_extra=" | ${qubes_base_template} TemplateBased ${qubes_vm_type}"
-        update_where="your '<code>${qubes_base_template}</code>' TemplateVM"
-        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
-        start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
-      elif [ "${qubes_vm_persistence}" = "none" ]; then
-        qubes_title_extra=" | ${qubes_base_template} DispVM ${qubes_vm_type}"
-        update_where="your '<code>${qubes_base_template}</code>' TemplateVM"
-        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
-        start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
-      else
-        qubes_title_extra=" | Unknown Qubes VM Type"
-        update_where="your '<code>${qubes_base_template}</code>' TemplateVM (VM type could not be determined)"
-        persistent_changes_start_menu_instructions_first_part="dom0 - Start Menu - Template: <code>${qubes_base_template}</code> -"
-        start_menu_instructions_system_first_part="dom0 - Start Menu - ${qubes_starter_first_part}: <code>${qubes_name_of_vm}</code> -"
-      fi
-    fi
+    qubes_instructions_set
     TITLE_CLI="${qubes_name_of_vm} | ${VM}${qubes_title_extra} | $(LC_ALL=C date --utc)"
   else
     start_menu_instructions_system_first_part="Start Menu - System -"

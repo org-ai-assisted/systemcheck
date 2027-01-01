@@ -67,8 +67,9 @@ ${if_you_know_what_you_are_doing_msg}"
   ## Without the service, all folders lack the options. The list would hide the cause.
   service_state="$(systemctl is-enabled remount-secure.service 2>/dev/null)" || true
   if [ "${service_state}" = "disabled" ]; then
-    body="The service <code>remount-secure.service</code>, which protects the mounts at boot, is disabled. This is the case after an upgrade from a version that did not enable it.
-$(remediation_instructions "systemctl enable --now remount-secure.service")Then reboot, so that sessions that are already running are protected too."
+    body="The service <code>remount-secure.service</code>, which protects the mounts at boot, is disabled.
+$(remediation_instructions_persistent "systemctl enable --now remount-secure.service" \
+  "Then reboot, so that sessions that are already running are protected too.")"
     if [ "${verbose}" -ge "2" ]; then
       body="${body}
 All deviations:

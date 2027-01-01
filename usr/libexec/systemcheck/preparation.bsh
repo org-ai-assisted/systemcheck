@@ -404,6 +404,19 @@ remediation_instructions() {
   fi
 }
 
+remediation_instructions_persistent() {
+  ## Like 'remediation_instructions', for a fix that is stored outside of the home
+  ## folder. In a Qubes VM that is based on a Template, it must be run in the Template.
+  ## $1 - the fix command to run, WITHOUT a leading 'sudo' (added here).
+  ## $2 - optional: what to do afterwards where the command is run in this VM.
+  if [ "${qubes_detected}" = "true" ] && [ "${qubes_vm_persistence}" != "full" ]; then
+    printf '%s' "To fix, open a terminal in the Template (${persistent_changes_start_menu_instructions_first_part} Terminal) and run:<blockquote><code>sudo $1</code></blockquote>Then shut down the Template and restart <code>${qubes_name_of_vm}</code>."
+    return 0
+  fi
+  remediation_instructions "$1"
+  printf '%s' "${2:-}"
+}
+
 html_link() {
   printf '%s' "<a href=\"$1\">$2</a>"
 }

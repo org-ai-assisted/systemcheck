@@ -23,7 +23,7 @@ check_dpkg() {
   fi
 
   local remediation
-  remediation="$(remediation_instructions "dpkg --configure -a")"
+  remediation="$(remediation_instructions_persistent "dpkg --configure -a")"
   local MSG="<p>Package Manager Consistency Check Result: Failed.
 <br>
 <br>Was an <code>apt dist-upgrade</code> interrupted?

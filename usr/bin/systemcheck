@@ -44,9 +44,13 @@ systemcheck_build_clean_env() {
 
 ## Parses arguments that are only understood by this launcher, and create a list
 ## of arguments to forward to systemcheck itself. (Right now this only handles
-## --allow-unconfined.) --autostart gets a lock of its own: its checks must also
-## run while the user has another systemcheck open, which may skip them.
+## --allow-unconfined.) --autostart waits for another systemcheck of this user:
+## that one may skip the autostart checks, and two at once would mix up their
+## messages.
 systemcheck_parse_launcher_args() {
+  ## Read by lockfile.sh.
+  # shellcheck disable=SC2034
+  LOCK_WAIT='false'
   systemcheck_allow_unconfined='false'
   systemcheck_forward_args=()
   local past_ddash='false' arg
@@ -59,9 +63,8 @@ systemcheck_parse_launcher_args() {
       past_ddash='true'
     fi
     if [ "${past_ddash}" = 'false' ] && [ "${arg}" = "--autostart" ]; then
-      ## Read by lockfile.sh.
       # shellcheck disable=SC2034
-      LOCK_NAME='systemcheck-autostart'
+      LOCK_WAIT='true'
     fi
     systemcheck_forward_args+=( "${arg}" )
   done

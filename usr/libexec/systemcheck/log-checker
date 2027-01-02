@@ -332,8 +332,11 @@ main() {
   ## Used by the configuration. leaprun: this account may be unable to read the
   ## hardware information. systemcheck cannot pass it: leaprun accepts no
   ## parameters for an action. Non-zero exit code on bare metal.
+  ## An error message would end up in the report. Without a result, the
+  ## configuration ignores less.
   # shellcheck disable=SC2034
-  systemcheck_virtualizer_detected="$(leaprun systemd-detect-virt)" || true
+  systemcheck_virtualizer_detected="$(leaprun systemd-detect-virt 2>/dev/null)" || true
+  default_if_empty systemcheck_virtualizer_detected "unknown"
   source_config
   journal_max_lines_valid "${systemcheck_journal_max_lines:-10000}" || return 1
   prep_temp_dir

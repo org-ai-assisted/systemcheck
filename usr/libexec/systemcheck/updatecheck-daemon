@@ -40,41 +40,41 @@ printf "%s\n" "$0: INFO: First start. Therefore waiting for ${initial_wait_minut
 light_sleep "${initial_wait_seconds}"
 
 while true; do
-   printf "%s\n" "$0: INFO: loop start."
-   "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
+  printf "%s\n" "$0: INFO: loop start."
+  "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
 
-   if [ -o xtrace ]; then
-      env SHELLOPTS="${SHELLOPTS:+"${SHELLOPTS}:"}xtrace" /usr/bin/updatecheck &
-   else
-      /usr/bin/updatecheck &
-   fi
+  if [ -o xtrace ]; then
+    env SHELLOPTS="${SHELLOPTS:+"${SHELLOPTS}:"}xtrace" /usr/bin/updatecheck &
+  else
+    /usr/bin/updatecheck &
+  fi
 
-   updatecheck_pid="$!"
+  updatecheck_pid="$!"
 
-   "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
+  "${systemd_notify[@]}" --pid="$$" WATCHDOG=1
 
-   true "$0: INFO: sleep ${sleep_seconds}... (1/2)"
-   light_sleep "${sleep_seconds}"
-   true "$0: INFO: Completed sleep ${sleep_seconds}. (1/2)"
+  true "$0: INFO: sleep ${sleep_seconds}... (1/2)"
+  light_sleep "${sleep_seconds}"
+  true "$0: INFO: Completed sleep ${sleep_seconds}. (1/2)"
 
-   true "$0: INFO: Check if updatecheck is still running. (1/2)"
-   if kill -0 -- "${updatecheck_pid}" 2>/dev/null; then
-      true "$0: INFO: updatecheck is still running. Sending signal sigterm... (1/2)"
-      kill -s sigterm -- "${updatecheck_pid}" 2>/dev/null || true
-   fi
+  true "$0: INFO: Check if updatecheck is still running. (1/2)"
+  if kill -0 -- "${updatecheck_pid}" 2>/dev/null; then
+    true "$0: INFO: updatecheck is still running. Sending signal sigterm... (1/2)"
+    kill -s sigterm -- "${updatecheck_pid}" 2>/dev/null || true
+  fi
 
-   true "$0: INFO: sleep 10..."
-   light_sleep "10"
-   true "$0: INFO: Completed sleep 10."
+  true "$0: INFO: sleep 10..."
+  light_sleep "10"
+  true "$0: INFO: Completed sleep 10."
 
-   true "$0: INFO: Check if updatecheck is still running. (2/2)"
-   if kill -0 -- "${updatecheck_pid}" 2>/dev/null; then
-      true "$0: INFO: updatecheck is still running. Sending signal sigkill... (2/2)"
-      kill -s sigkill -- "${updatecheck_pid}" 2>/dev/null || true
-   fi
+  true "$0: INFO: Check if updatecheck is still running. (2/2)"
+  if kill -0 -- "${updatecheck_pid}" 2>/dev/null; then
+    true "$0: INFO: updatecheck is still running. Sending signal sigkill... (2/2)"
+    kill -s sigkill -- "${updatecheck_pid}" 2>/dev/null || true
+  fi
 
-   printf "%s\n" "$0: INFO: loop end."
+  printf "%s\n" "$0: INFO: loop end."
 
-   ## Debugging.
-   #exit 0
+  ## Debugging.
+  #exit 0
 done

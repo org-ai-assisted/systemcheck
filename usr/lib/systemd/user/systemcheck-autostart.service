@@ -9,9 +9,4 @@ Type=exec
 ExecStart=systemcheck --autostart
 RemainAfterExit=true
 
-MemoryDenyWriteExecute=true
-SystemCallArchitectures=native
-LockPersonality=true
-SystemCallFilter=~memfd_create
-SystemCallErrorNumber=EPERM
-NoExecPaths=/tmp /var/tmp /dev/shm
+Environment=SYSTEMCHECK_AUTOSTART_CONFINE=true

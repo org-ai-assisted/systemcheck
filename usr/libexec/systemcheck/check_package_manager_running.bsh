@@ -10,45 +10,70 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_package_manager_running() {
-   local MSG waited
-   ## Wait for a running apt/dpkg to finish, but never block the whole run
-   ## forever if a lock is held. Package operations can legitimately be long, so
-   ## the cap is generous and overridable via systemcheck_package_manager_wait_max.
-   is_whole_number "${systemcheck_package_manager_wait_max:-}" || systemcheck_package_manager_wait_max=''
-   default_if_empty systemcheck_package_manager_wait_max "1200"
-   waited="0"
-   while ! check_package_manager_running_helper; do
-      if [ "${waited}" -ge "${systemcheck_package_manager_wait_max}" ]; then
-         if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
-            ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-         fi
-         MSG="<p>Check Package Manager Running Result: a package manager (apt/dpkg) is still running after ${systemcheck_package_manager_wait_max} seconds; continuing without waiting further.</p>"
-         emit_message warning "${MSG}"
-         return 0
+  local MSG waited wait_time progress
+  ## Wait for a running apt/dpkg to finish, but never block the whole run
+  ## forever if a lock is held. Package operations can legitimately be long, so
+  ## the cap is generous and overridable via systemcheck_package_manager_wait_max.
+  is_whole_number_int64 "${systemcheck_package_manager_wait_max:-}" || systemcheck_package_manager_wait_max=''
+  default_if_empty systemcheck_package_manager_wait_max "1200"
+  if [ "${systemcheck_package_manager_wait_max}" -ge "120" ]; then
+    wait_time="$(( ( systemcheck_package_manager_wait_max - 1 ) / 60 + 1 )) minutes"
+  else
+    wait_time="${systemcheck_package_manager_wait_max} seconds"
+  fi
+  waited="0"
+  systemcheck_package_manager_waiting="0"
+  while ! check_package_manager_running_helper; do
+    if [ "${waited}" -ge "${systemcheck_package_manager_wait_max}" ]; then
+      if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
+        ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
       fi
-      if ! [ "${systemcheck_package_manager_waiting}" = "1" ]; then
-         systemcheck_package_manager_waiting="1"
+      MSG="<p>Check Package Manager Running Result: A package manager (apt or dpkg) still appears to be in use after about ${wait_time}. systemcheck continues without waiting any longer. Results about packages and updates may be incomplete.
+<br>
+<br>If no installation or update should be running, restart the system and run systemcheck again.</p>"
+      emit_message warning "${MSG}"
+      return 0
+    fi
+    if ! [ "${systemcheck_package_manager_waiting}" = "1" ]; then
+      systemcheck_package_manager_waiting="1"
 
-         progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
+      progressbaridx="$(cat "/proc/sys/kernel/random/uuid")"
 
-         MSG="${package_manager_waiting_msg_x}"
-         ${output_cli} "${output_opts[@]}" --waitmessagecli --typecli "info" --message "${MSG}" --done
-         ## Start progress bar to show we are waiting.
-         ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
-      fi
+      MSG="Waiting for another package manager to finish.
 
-      ## TODO: Consider stepping the progress bar forward as timeout
-      ## expiration approaches.
+apt or dpkg appears to be in use, for example by an automatic update. systemcheck continues as soon as it is finished, or after about ${wait_time} at the latest.
 
-      sleep "10" &
-      wait "$!" || true
-      waited="$(( waited + 10 ))"
-   done
+You do not need to do anything."
+      ${output_cli} "${output_opts[@]}" --waitmessagecli --typecli "info" --message "${MSG}" --done
 
-   if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
-      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
-   fi
-   MSG="<p>Check Package Manager Running Result: None running, ${status_ok}</p>"
-   run_if_verbose emit_message info "${MSG}"
-   return 0
+      ## The text of an open progress window cannot be changed, so it must stay
+      ## true during the whole wait.
+      MSG="Waiting for another package manager to finish.
+
+apt or dpkg appears to be in use, for example by an automatic update. systemcheck continues as soon as it is finished, or after about ${wait_time} at the latest.
+
+The bar shows how much of this waiting time has passed, not the progress of the update.
+
+You do not need to do anything."
+      ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressbarx --parentpid "$$" --progressbartitlex "${TITLE_X}" --message "${MSG}" --done
+    fi
+
+    sleep "10" &
+    wait "$!" || true
+    waited="$(( waited + 10 ))"
+
+    ## msgcollector closes the progress bar at 100.
+    progress="$(( waited * 100 / systemcheck_package_manager_wait_max ))"
+    if [ "${progress}" -gt "99" ]; then
+      progress="99"
+    fi
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "${progress}"
+  done
+
+  if [ "${systemcheck_package_manager_waiting}" = "1" ]; then
+    ${output_x} "${output_opts[@]}" --progressbaridx "${progressbaridx}" --progressx "100"
+  fi
+  MSG="<p>Check Package Manager Running Result: None running, ${status_ok}</p>"
+  run_if_verbose emit_message info "${MSG}"
+  return 0
 }

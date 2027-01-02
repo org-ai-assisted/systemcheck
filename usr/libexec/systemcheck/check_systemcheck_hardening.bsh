@@ -1,0 +1,33 @@
+#!/bin/bash
+
+## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## Globals are set and consumed by 'systemcheck'.
+# shellcheck disable=SC2154,SC2034
+
+## style-ok: no-strict - sourced fragment.
+
+## Check if some form of seccomp filter is enabled on systemcheck itself.
+seccomp_filter_active() {
+  local status_path seccomp_value
+  status_path="${SYSTEMCHECK_PROC_STATUS:-/proc/self/status}"
+  seccomp_value="$(grep -- 'Seccomp:' "${status_path}" 2>/dev/null | awk '{ print $2 }')" || true
+  [ "${seccomp_value}" = "2" ] || return 1
+}
+
+## Warn if a seccomp filter is not enabled on systemcheck, as this indicates that
+## the self-sandbox is not in effect.
+check_systemcheck_hardening() {
+  if seccomp_filter_active; then
+    local MSG="<p>Systemcheck Self-sandbox Check Result: ${status_ok} A seccomp filter is active for this process.</p>"
+    run_if_verbose emit_message info "${MSG}"
+    return 0
+  fi
+
+  local MSG="<p>Systemcheck Self-sandbox Check Result: no seccomp sandbox active.
+<br>
+Systemcheck's self-sandbox probably could not enable itself. This can happen if no systemd user manager is reachable.</p>"
+  emit_message warning "${MSG}"
+  EXIT_CODE="1"
+}

@@ -10,117 +10,107 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_system_ready_system() {
-   system_ready_check_help_text_cmd="$(leaprun_cmd_describe "systemctl --wait is-system-running" "system-ready-check")"
-   check_system_ready_shared system leaprun system-ready-check
+  system_ready_check_help_text_cmd="$(leaprun_cmd_describe "systemctl --wait is-system-running" "system-ready-check")"
+  check_system_ready_shared system leaprun system-ready-check
 }
 
 check_system_ready_user() {
-   ## Optionally skip this check if we are not running under a proper
-   ## user login or the systemd user manager is otherwise unreachable.
-   if [ "${systemcheck_nosession_autoskip:-false}" = "true" ] \
-      && [ "${systemcheck_user_manager_present:-true}" = "false" ]; then
-      local MSG="<p>System ready check (user) Result: not applicable (no reachable user systemd manager), ${status_ok}</p>"
-      run_if_verbose emit_message info "${MSG}"
-      return 0
-   fi
-   system_ready_check_help_text_cmd="$(leaprun_cmd_describe "systemctl --user --wait is-system-running")"
-   check_system_ready_shared user /usr/libexec/helper-scripts/system-ready-check-user
+  ## Optionally skip this check if we are not running under a proper
+  ## user login or the systemd user manager is otherwise unreachable.
+  if [ "${systemcheck_nosession_autoskip:-false}" = "true" ] \
+    && [ "${systemcheck_user_manager_present:-true}" = "false" ]; then
+    local MSG="<p>System ready check (user) Result: not applicable (no reachable user systemd manager), ${status_ok}</p>"
+    run_if_verbose emit_message info "${MSG}"
+    return 0
+  fi
+  system_ready_check_help_text_cmd="$(leaprun_cmd_describe "systemctl --user --wait is-system-running")"
+  check_system_ready_shared user /usr/libexec/helper-scripts/system-ready-check-user
 }
 
 check_system_ready_shared() {
-   local type i max leaprun_exit_code result
+  local type i max leaprun_exit_code result
 
-   type="$1"
-   shift
+  type="$1"
+  shift
 
-   i="0"
-   max="6"
+  i="0"
+  max="6"
 
-   while true "INFO: function check_system_ready loop"; do
-      leaprun_exit_code=0
-      ## variable max: 6 times
-      ## timeout: 5 seconds
-      ## wait maximum: 6 x 5 = 30 seconds
+  while true "INFO: function check_system_ready loop"; do
+    leaprun_exit_code=0
+    ## variable max: 6 times
+    ## timeout: 5 seconds
+    ## wait maximum: 6 x 5 = 30 seconds
 
-      ## Discard output of using '&>/dev/null' so we can launch into the background
-      ## and check later by looking at file '/run/helper-scripts/system-ready-check' instead.
-      result="$("${@}" 2>&1)" || true
-      [ -n "${result}" ] || result="Empty."
+    ## Discard output of using '&>/dev/null' so we can launch into the background
+    ## and check later by looking at file '/run/helper-scripts/system-ready-check' instead.
+    result="$("${@}" 2>&1)" || true
+    [ -n "${result}" ] || result="Empty."
 
-      if [ "${result}" = "running" ]; then
-         local MSG="<p>System ready check (${type}) Result: ${status_ok}</p>"
-         run_if_verbose emit_message info "${MSG}"
-         return 0
-      elif [ "${result}" = "degraded" ]; then
-         ## 'degraded' means one or more units failed. If every failed unit is
-         ## on the --ignore-failed-unit list, the system is healthy for our
-         ## purposes.
-         if check_system_ready_only_ignored_failed "${type}"; then
-            local MSG="<p>System ready check (${type}) Result: ${status_ok}</p>"
-            run_if_verbose emit_message info "${MSG}"
-            return 0
-         fi
-         i="${max}"
-      else
-         true "INFO: keep waiting."
+    if [ "${result}" = "running" ]; then
+      local MSG="<p>System ready check (${type}) Result: ${status_ok}</p>"
+      run_if_verbose emit_message info "${MSG}"
+      return 0
+    elif [ "${result}" = "degraded" ]; then
+      ## 'degraded' means one or more units failed. If every failed unit is
+      ## on the --ignore-failed-unit list, the system is healthy for our
+      ## purposes.
+      if check_system_ready_only_ignored_failed "${type}"; then
+        local MSG="<p>System ready check (${type}) Result: ${status_ok}</p>"
+        run_if_verbose emit_message info "${MSG}"
+        return 0
       fi
+      i="${max}"
+    else
+      true "INFO: keep waiting."
+    fi
 
-      if [ "${i}" -ge "${max}" ]; then
-         EXIT_CODE="1"
-         ## No need to list the offending units here, check_services.bsh does
-         ## that already.
-         local MSG="<p>System ready check (${type}) Result: Failed.
-<br/>
-<br/>Debugging information:
-<br/>Command:
-<br/>${system_ready_check_help_text_cmd}
-<br/>result: '<code>${result}</code>'</p>"
-         emit_message warning "${MSG}"
-         return 0
-      fi
+    if [ "${i}" -ge "${max}" ]; then
+      EXIT_CODE="1"
+      result="$(printf '%s\n' "${result}" | sanitize-string --no-block -- nolimit)"
+      ## No need to list the offending units here, check_services.bsh does
+      ## that already.
+      local MSG="<p>System ready check (${type}) Result: Failed.
+<br>
+<br>Debugging information:
+<br>Command:
+<br>${system_ready_check_help_text_cmd}
+<br>result: '<code>${result}</code>'</p>"
+      emit_message warning "${MSG}"
+      return 0
+    fi
 
-      (( i++ )) || true
-      if [ "${i}" -ge 1 ]; then
-         local MSG="<p>System ready check (${type}) Result: Waiting ${i} of ${max}.</p>"
-         ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}"
-      fi
-   done
+    (( i++ )) || true
+    if [ "${i}" -ge 1 ]; then
+      local MSG="<p>System ready check (${type}) Result: Waiting ${i} of ${max}.</p>"
+      ${output_cli} "${output_opts[@]}" --messagecli --typecli "info" --message "${MSG}"
+    fi
+  done
 }
 
 ## True only when --ignore-failed-unit is set AND every currently-failed unit is
 ## on that ignore list, so a 'degraded' state caused solely by expected,
 ## environment-specific failures does not fail the system-ready check.
-##
-## FIXME: Refactor this and the corresponding chunk of code in
-## check_services.bsh into a single function in preparation.bsh. The code that
-## reads the lists of failed units will need to move out of this function.
 check_system_ready_only_ignored_failed() {
-   local type failed_units ignore_unit
-   type="$1"
+  local type failed_units
+  type="$1"
 
-   [ -n "${systemcheck_ignore_failed_units_cli:-}" ] || return 1
+  [ -n "${systemcheck_ignore_failed_units_cli:-}" ] || return 1
 
-   if [ "${type}" = "user" ]; then
-      failed_units="$(systemctl --user --failed --legend=false --no-pager --plain list-units 2>/dev/null)" || true
-   else
-      failed_units="$(systemctl --failed --legend=false --no-pager --plain list-units 2>/dev/null)" || true
-   fi
+  if [ "${type}" = "user" ]; then
+    failed_units="$(systemctl --user --failed --legend=false --no-pager --plain list-units 2>/dev/null)" || true
+  else
+    failed_units="$(systemctl --failed --legend=false --no-pager --plain list-units 2>/dev/null)" || true
+  fi
 
-   for ignore_unit in ${systemcheck_ignore_failed_units_cli}; do
-      failed_units="$(printf '%s\n' "${failed_units}" | grep --invert-match --fixed-strings -- "${ignore_unit}" || true)"
-   done
-
-   ## Any non-whitespace remaining means a non-ignored unit failed.
-   if [[ "${failed_units}" =~ [^[:space:]] ]]; then
-      return 1
-   fi
-   return 0
+  failed_units="$(systemcheck_drop_ignored_failed_units "${failed_units}")"
+  [ -z "${failed_units}" ]
 }
 
 check_system_ready() {
-   ## In CI, prevent failure if some kernel modules failed to load due to
-   ## Secure Boot.
-   systemcheck_modules_load_ci_tolerance
-   check_system_ready_system
-   check_system_ready_user
+  ## In CI, prevent failure if some kernel modules failed to load due to
+  ## Secure Boot.
+  systemcheck_modules_load_ci_tolerance
+  check_system_ready_system
+  check_system_ready_user
 }

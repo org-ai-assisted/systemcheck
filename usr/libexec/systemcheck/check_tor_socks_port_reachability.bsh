@@ -10,76 +10,93 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_tor_socks_port_reachability() {
-   ## Small check if one of Tor's SocksPorts is functional.
+  ## Small check if one of Tor's SocksPorts is functional.
 
-   if test -f /run/qubes/this-is-templatevm ; then
-      return 0
-   fi
+  if test -f /run/qubes/this-is-templatevm ; then
+    return 0
+  fi
 
-   local SOCKS_PORT_SYSTEMCHECK
-   SOCKS_PORT_SYSTEMCHECK="9110"
+  ## Same condition as in /usr/bin/whonix_firewall. Not on Whonix-Gateway: the
+  ## socket is the one of Tor itself there, which the firewall does not block.
+  ## check_tor_bootstrap reports a time synchronization that does not succeed.
+  if [ "${VM}" = "Whonix-Workstation" ] && [ ! -e /run/sdwdate/first_success ]; then
+    local timesync_gate_setting
+    ## Without --root=/: the AppArmor profile does not allow reading the unit files.
+    timesync_gate_setting="$(systemctl is-enabled whonix-firewall-timesync.path 2>/dev/null)" || true
+    case "${timesync_gate_setting}" in
+      enabled | enabled-runtime)
+        local MSG="<p>Tor SocksPort Reachability Test Result: Skipped. \
+(Because the firewall blocks networking until time synchronization is done.)</p>"
+        run_if_verbose emit_message info "${MSG}"
+        return 0
+        ;;
+    esac
+  fi
 
-   true "FUNCNAME: CURL: ${CURL}"
+  local SOCKS_PORT_SYSTEMCHECK
+  SOCKS_PORT_SYSTEMCHECK="9110"
 
-   ## CURL_VERBOSE is a flag or empty.
-   # shellcheck disable=SC2086
-   ${CURL} \
-      --fail \
-      ${CURL_VERBOSE} \
-      --max-time 10 \
-      --output "${TEMP_DIR}/socks_port_open_file" \
-      --unix-socket "/run/tor/socks" \
-      "file//run/tor/socks" \
-      &
+  true "FUNCNAME: CURL: ${CURL}"
 
-   ## Example OK:
-   ## curl: (22) The requested URL returned error: 501 Tor is not an HTTP Proxy
+  ## CURL_VERBOSE is a flag or empty.
+  # shellcheck disable=SC2086
+  ${CURL} \
+    --fail \
+    ${CURL_VERBOSE} \
+    --max-time 10 \
+    --output "${TEMP_DIR}/socks_port_open_file" \
+    --unix-socket "/run/tor/socks" \
+    "file//run/tor/socks" \
+    &
 
-   ## Example Failure:
-   ## curl: (56) Recv failure: Connection reset by peer
+  ## Example OK:
+  ## curl: (22) The requested URL returned error: 501 Tor is not an HTTP Proxy
 
-   lastpid="$!"
-   wait "${lastpid}" || { check_socks_port_open_test="$?" ; true; };
+  ## Example Failure:
+  ## curl: (56) Recv failure: Connection reset by peer
 
-   local curl_status_message
-   curl_status_message="$(/usr/libexec/helper-scripts/curl_exit_codes "${check_socks_port_open_test}")"
+  lastpid="$!"
+  wait "${lastpid}" || check_socks_port_open_test="$?"
 
-   if [ "${check_socks_port_open_test}" = "22" ]; then
-      local MSG="<p>Tor SocksPort Reachability Test Result: Reachable. \
+  local curl_status_message
+  curl_status_message="$(/usr/libexec/helper-scripts/curl_exit_codes "${check_socks_port_open_test}")"
+
+  if [ "${check_socks_port_open_test}" = "22" ]; then
+    local MSG="<p>Tor SocksPort Reachability Test Result: Reachable. \
 (curl exit code: ${check_socks_port_open_test} | curl status message: ${curl_status_message})</p>"
-      run_if_verbose emit_message info "${MSG}"
-      return 0
-   fi
+    run_if_verbose emit_message info "${MSG}"
+    return 0
+  fi
 
-   if [ "${check_socks_port_open_test}" = "7" ]; then
-      local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
+  if [ "${check_socks_port_open_test}" = "7" ]; then
+    local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
 Failed to connect to host. Gateway likely reachable, but Tor service likely not started. \
 Either user has run <code>sudo service tor@default stop</code> or Gateway is still booting and has not started Tor service yet. \
 (curl exit code: ${check_socks_port_open_test} | curl status message: ${curl_status_message})</p>"
-      if [ "${verbose}" -ge "1" ]; then
-         emit_message warning "${MSG}"
-         EXIT_CODE="1"
-      fi
-   elif [ "${check_socks_port_open_test}" = "28" ]; then
-      if [ "${VM}" = "Whonix-Gateway" ]; then
-         local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
+    if [ "${verbose}" -ge "1" ]; then
+      emit_message warning "${MSG}"
+      EXIT_CODE="1"
+    fi
+  elif [ "${check_socks_port_open_test}" = "28" ]; then
+    if [ "${VM}" = "Whonix-Workstation" ]; then
+      local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
 Gateway likely powered off. \
 (curl exit code: ${check_socks_port_open_test} | curl status message: ${curl_status_message})</p>"
-      else
-         local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
-(curl exit code: ${check_socks_port_open_test} | curl status message: ${curl_status_message})</p>"
-      fi
-      if [ "${verbose}" -ge "1" ]; then
-         emit_message warning "${MSG}"
-         EXIT_CODE="1"
-      fi
-   else
+    else
       local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
+(curl exit code: ${check_socks_port_open_test} | curl status message: ${curl_status_message})</p>"
+    fi
+    if [ "${verbose}" -ge "1" ]; then
+      emit_message warning "${MSG}"
+      EXIT_CODE="1"
+    fi
+  else
+    local MSG="<p>Tor SocksPort Reachability Test Result: Unreachable! \
 Unexpected error! \
 (curl exit code: ${check_socks_port_open_test} | curl status message: ${curl_status_message})</p>"
-      if [ "${verbose}" -ge "1" ]; then
-         emit_message error "${MSG}"
-         EXIT_CODE="1"
-      fi
-   fi
+    if [ "${verbose}" -ge "1" ]; then
+      emit_message error "${MSG}"
+      EXIT_CODE="1"
+    fi
+  fi
 }

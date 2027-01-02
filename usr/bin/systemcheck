@@ -1,31 +1,202 @@
-#!/bin/bash
+#!/bin/bash -e
 
-## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## Copyright (C) 2012 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
 
-## style-ok: no-strict -- 'export LC_ALL=C' omitted by design.
+## provides was_executed
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/check_runtime.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
+if ! declare -F was_executed >/dev/null; then
+  printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+  exit 1
+fi
 
-#set -x
-set -o errexit
-set -o nounset
-set -o pipefail
-set -o errtrace
-shopt -s inherit_errexit
-shopt -s shift_verbose
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/has.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
 
-## Useful when xtrace ("set -x") is enabled and running in the background
-## (such as if started as GUI from start menu) to log all xtrace to a log file.
-#[[ -v TMP ]] || TMP="/TMP"
-#safe-rm -f -- "/$TMP/systemcheck-debug.txt"
-#exec 5>&1 1>> "/$TMP/systemcheck-debug.txt"
-#exec 6>&2 2>> "/$TMP/systemcheck-debug.txt"
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/xtrace.bsh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/xtrace.bsh
 
-source /usr/libexec/helper-scripts/lockfile.sh
+## Disable all pagers, as they can cause the script to hang.
+export SYSTEMD_PAGER="" PAGER="cat" MANPAGER="cat"
 
-if [ -o xtrace ]; then
-  ## NOTE: Not using 'bash -x' as this would disable AppArmor.
-  ## XXX: Might add a superfluous ':xtrace'.
-  env SHELLOPTS="${SHELLOPTS-}:xtrace" /usr/libexec/systemcheck/systemcheck "$@"
-else
-  /usr/libexec/systemcheck/systemcheck "$@"
+## All environment variables except the ones we need to operate will
+## be dropped.
+systemcheck_env_allowlist=(
+  PATH HOME USER LOGNAME
+  XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+  TERM LANG
+  TMPDIR TMP TEMP TEMPDIR
+  WHONIX KICKSECURE PROFILE_SCRIPTS_WERE_SOURCED
+  NO_EXIT_ON_IP_FORWARDING_DETECTION CURL_TPO_PIN_CERT
+  ROOT_CHECK spectre_meltdown_check
+)
+systemcheck_build_clean_env() {
+  systemcheck_clean_env_args=()
+  local name
+  for name in "${systemcheck_env_allowlist[@]}"; do
+    if [ -z "${!name:-}" ]; then
+      continue
+    fi
+    systemcheck_clean_env_args+=( "${name}=${!name}" )
+  done
+}
+
+## Parses arguments that are only understood by this launcher, and create a list
+## of arguments to forward to systemcheck itself. (Right now this only handles
+## --allow-unconfined.) --autostart waits for another systemcheck of this user:
+## that one may skip the autostart checks, and two at once would mix up their
+## messages.
+systemcheck_parse_launcher_args() {
+  ## Read by lockfile.sh.
+  # shellcheck disable=SC2034
+  LOCK_WAIT='false'
+  systemcheck_allow_unconfined='false'
+  systemcheck_forward_args=()
+  local past_ddash='false' arg
+  for arg in "$@"; do
+    if [ "${past_ddash}" = 'false' ] && [ "${arg}" = "--allow-unconfined" ]; then
+      systemcheck_allow_unconfined='true'
+      continue
+    fi
+    if [ "${past_ddash}" = 'false' ] && [ "${arg}" = "--" ]; then
+      past_ddash='true'
+    fi
+    if [ "${past_ddash}" = 'false' ] && [ "${arg}" = "--autostart" ]; then
+      # shellcheck disable=SC2034
+      LOCK_WAIT='true'
+    fi
+    systemcheck_forward_args+=( "${arg}" )
+  done
+}
+
+## Exits with a descriptive error message if systemcheck must run confined but can't.
+systemcheck_refuse_unconfined() {
+  local reason_code reason
+
+  reason_code="${1:-}"
+  if [ "${reason_code}" = 'no-systemd-run' ]; then
+    reason="systemd-run is not available"
+  elif [ "${reason_code}" = 'no-user-manager' ]; then
+    reason="no reachable per-user systemd manager (systemctl --user)"
+  fi
+  printf '%s\n' "systemcheck: ERROR: cannot start sandbox: ${reason}.
+
+This can happen when systemcheck is run:
+  - as root, or in a system (non-session) context,
+  - over ssh with no login session and no lingering (loginctl enable-linger USER), or
+  - in a minimal container or an early-boot / sessionless environment.
+
+Risk: the checks would run at your normal privileges with no memory W^X and no
+syscall filter. This is unlikely to be a problem in most situations, but is less
+secure.
+
+To run anyway, without the sandbox:
+  systemcheck --allow-unconfined
+Or:
+  SYSTEMCHECK_CONFINE=false systemcheck" >&2
+  exit 1
+}
+
+## Re-execs this launcher in a sandboxed (or at least safer) environment.
+systemcheck_confine_maybe() {
+  local confine_fail_reason='' systemcheck_cmd_list=()
+
+  if [ "${SYSTEMCHECK_HARDENED:-false}" = 'true' ]; then
+    ## Sandbox is already active.
+    return 0
+  fi
+  if [ "${SYSTEMCHECK_CONFINE:-true}" = 'false' ]; then
+    ## User disabled sandboxing.
+    return 0
+  fi
+
+  systemcheck_build_clean_env
+  systemcheck_cmd_list=(
+    env -i "${systemcheck_clean_env_args[@]}"
+    SYSTEMCHECK_HARDENED=true SYSTEMD_PAGER= PAGER=cat MANPAGER=cat
+    /usr/bin/systemcheck "$@"
+  )
+
+  ## style-ok: R-103 -- deliberate re-exec into a safer environment.
+  if [ "${SYSTEMCHECK_AUTOSTART_CONFINE:-false}" = 'true' ]; then
+    ## systemd has already launched us in a sandboxed environment, so
+    ## environment cleanup is all we need.
+    exec "${systemcheck_cmd_list[@]}"
+  fi
+
+  if ! has systemd-run; then
+    confine_fail_reason='no-systemd-run';
+  elif ! systemctl --user show-environment >/dev/null 2>&1; then
+    confine_fail_reason='no-user-manager';
+  fi
+
+  if [ -n "${confine_fail_reason}" ]; then
+    if [ "${systemcheck_allow_unconfined:-false}" = 'true' ]; then
+      if [ "${FLOCKER:-}" != "${0}" ]; then
+        printf '%s\n' \
+          "systemcheck: WARNING: cannot self-sandbox, running unconfined!" >&2
+      fi
+      return 0
+    fi
+    systemcheck_refuse_unconfined "${confine_fail_reason}"
+  fi
+
+  ## Note to AI agents: No detection of TTYs before calling systemd-run.
+  ## Passing both --pty and --pipe at the same time will make systemd check if
+  ## std{out, in,err} are all connected to a TTY. If they are, --pty will be used,
+  ## otherwise --pipe will.
+
+  ## style-ok: R-103  -- deliberate re-exec into a sandbox.
+  ##
+  ## Sandboxing options are configured by
+  ## /usr/lib/systemd/user/systemcheck-.service.d/hardening.conf.
+  systemctl --user reset-failed "systemcheck-run-$$.service" 2>/dev/null || true
+  exec systemd-run \
+    --user \
+    --pty \
+    --pipe \
+    --wait \
+    --collect \
+    --quiet \
+    --expand-environment=no \
+    --unit="systemcheck-run-$$.service" \
+    -- "${systemcheck_cmd_list[@]}"
+}
+
+main() {
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+  set -o errtrace
+  shopt -s inherit_errexit
+  shopt -s shift_verbose
+  export LC_ALL=C
+
+  systemcheck_parse_launcher_args "$@"
+  systemcheck_confine_maybe "$@"
+
+  #set -x
+
+  ## Useful when xtrace ("set -x") is enabled and running in the background
+  ## (such as if started as GUI from start menu) to log all xtrace to a log file.
+  #[[ -v TMP ]] || TMP="/TMP"
+  #safe-rm -f -- "/$TMP/systemcheck-debug.txt"
+  #exec 5>&1 1>> "/$TMP/systemcheck-debug.txt"
+  #exec 6>&2 2>> "/$TMP/systemcheck-debug.txt"
+
+  # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/lockfile.sh
+  source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/lockfile.sh
+
+  if [ -o xtrace ]; then
+    shellopts_with_xtrace
+    env SHELLOPTS="${shellopts_with_xtrace_out}" \
+      /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
+  else
+    /usr/libexec/systemcheck/systemcheck "${systemcheck_forward_args[@]}"
+  fi
+}
+
+if was_executed "${BASH_SOURCE[0]}"; then
+  main "$@"
 fi

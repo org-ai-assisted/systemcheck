@@ -12,6 +12,8 @@
 \-v, \-\-verbose
 .IP
 Verbose output\. Outputs results from tests that succeeded, that would otherwise only complain if there was an issue\.
+.IP
+Use it twice to also list every missing mount option if \fBremount\-secure\.service\fR is disabled\.
 .IP "\(bu" 4
 \-e, \-\-debug
 .IP
@@ -25,6 +27,10 @@ Run Tor leak tests\.
 .IP
 Show IP during Tor leak tests\.
 .IP "\(bu" 4
+\-\-test\-audio
+.IP
+Play a short, audible test sound\. Without this option, no sound is played\.
+.IP "\(bu" 4
 \-\-gui
 .IP
 Deactivates output auto detection\. Enables gui output\.
@@ -36,6 +42,16 @@ Deactivates output auto detection\. Enables cli output\.
 \-\-ci
 .IP
 CI / automated\-test mode\. Silences or decreases the severity of several test failures that are expected in CI\.
+.IP "\(bu" 4
+\-\-allow\-unconfined
+.IP
+Run even when self\-sandboxing cannot be set up because \fBsystemd\-run\fR is not installed or the per\-user systemd manager is unavailable\. Note that if it is possible for systemcheck to sandbox itself, it will still do so even if this option is specified\. To disable the sandbox unconditionally, use \fBSYSTEMCHECK_CONFINE=false\fR (see ENVIRONMENT)\.
+.IP "" 0
+.SH "ENVIRONMENT"
+.IP "\(bu" 4
+SYSTEMCHECK_CONFINE
+.IP
+Set to \fBfalse\fR to skip self\-sandboxing entirely, even when confinement is possible\.
 .IP "" 0
 .SH "EXIT CODES"
 0 Success or canceled via GUI cancel button\.

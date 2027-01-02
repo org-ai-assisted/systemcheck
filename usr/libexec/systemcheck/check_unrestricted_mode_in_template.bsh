@@ -17,7 +17,7 @@ check_unrestricted_mode_in_template() {
   if ! [ -f /run/qubes/this-is-templatevm ]; then
     return 0
   fi
-  if [ "${booted_with_remove_sysmaint_qubes}" = 'false' ]; then
+  if [ "${booted_with_remove_sysmaint_qubes}" != 'true' ]; then
     return 0
   fi
 

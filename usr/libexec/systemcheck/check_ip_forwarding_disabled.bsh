@@ -10,63 +10,98 @@
 ## Sourced fragment; 'systemcheck' owns the strict-mode preamble.
 
 check_ip_forwarding_disabled() {
-   if [ ! -f "/usr/share/anon-gw-base-files/gateway" ]; then
-      local MSG="<p>IP Forwarding Result: not running on Whonix-Gateway, skipping, ${status_ok}</p>"
-      run_if_verbose emit_message info "${MSG}"
-      return 0
-   fi
+  if [ ! -f "/usr/share/anon-gw-base-files/gateway" ]; then
+    local MSG="<p>IP Forwarding Result: not running on Whonix-Gateway, skipping, ${status_ok}</p>"
+    run_if_verbose emit_message info "${MSG}"
+    return 0
+  fi
 
-   local file_list file_name
-   file_list="/proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/ip_forward"
+  local file_name file_name_text
+  local -a file_list
+  ## 'ip_forward' exists for IPv4 only. The IPv6 equivalent is:
+  ## "conf/all/forwarding - BOOLEAN"
+  ## "Enable global IPv6 forwarding between all interfaces."
+  ## -- https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/Documentation/networking/ip-sysctl.rst#L2248
+  file_list=(/proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/conf/all/forwarding)
 
-   for file_name in ${file_list}; do
-      local ip_forwarding=""
-      local temp=""
-      local MSG=""
+  ## A single interface can forward while the global values are 0.
+  ## IPv4:
+  ## "Enable IP forwarding on this interface."
+  ## -- https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/Documentation/networking/ip-sysctl.rst#L1884
+  ## IPv6, Linux 6.17 and later:
+  ## "Enable forwarding on this interface only -- regardless of the setting on"
+  ## "conf/all/forwarding"
+  ## -- https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/Documentation/networking/ip-sysctl.rst#L2598-L2599
+  for file_name in /proc/sys/net/ipv4/conf/*/forwarding /proc/sys/net/ipv6/conf/*/force_forwarding; do
+    ## 'default' is checked because every new interface starts with its value.
+    ## 'all' is not: for IPv4 it is the same setting as 'ip_forward', for IPv6 it
+    ## is not used when the kernel forwards a packet.
+    if [[ "${file_name}" == */conf/all/* ]]; then
+      continue
+    fi
+    if [ -f "${file_name}" ]; then
+      file_list+=("${file_name}")
+    fi
+  done
 
-      if [ ! -f "${file_name}" ]; then
-         local temp="${file_name} does not exist."
-         if [ "${file_name}" = "/proc/sys/net/ipv6/ip_forward" ]; then
-            ## If /proc/sys/net/ipv4/ip_forward would not exist, systemcheck
-            ## would probably run on an unsupported platform.
-            ## /proc/sys/net/ipv6/ip_forward not existing is expected, because
-            ## Whonix does not enable IPv6 by default yet, because the Tor
-            ## network does not yet support IPv6.
-            continue
-         fi
-      else
-         ip_forwarding="$(cat "${file_name}")"
-         ip_forwarding="$(sanitize-string -- 255 "${ip_forwarding}")"
+  for file_name in "${file_list[@]}"; do
+    local ip_forwarding=""
+    local temp=""
+    local MSG=""
+    ## Contains the name of an interface.
+    file_name_text="$(sanitize-string -- 255 "${file_name}")"
 
-         if [ "${ip_forwarding}" = "0" ]; then
-            local MSG="<p>IP Forwarding Result: ${file_name} is 0, ${status_ok}</p>"
-            run_if_verbose emit_message info "${MSG}"
-            continue
-         else
-            local temp="${file_name} is ${ip_forwarding}."
-         fi
+    if [ ! -f "${file_name}" ]; then
+      local temp="${file_name_text} does not exist."
+      if [ "${file_name}" = "/proc/sys/net/ipv6/conf/all/forwarding" ]; then
+        ## Without IPv6 support in the kernel, nothing can be forwarded.
+        local MSG="<p>IP Forwarding Result: ${file_name_text} does not exist (IPv6 is disabled), ${status_ok}</p>"
+        run_if_verbose emit_message info "${MSG}"
+        continue
       fi
-
-      if [ "${NO_EXIT_ON_IP_FORWARDING_DETECTION}" = "1" ]; then
-         local MSG="IP Forwarding Result: ${temp}"
-
-         emit_message info "${MSG}"
-         continue
-      else
-         local if_you_know_what_you_are_doing_msg
-         if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
-         ## "IP Forwarding Result:$temp    ## was in MSG below
-         local MSG="<p><b>IP Forwarding enabled! This is unsupported by ${PROJECT_NAME} developers! systemcheck aborted!</b>
-<br/>Using IP Forwarding on Whonix-Gateway is recommended against, due to risks of leaks.
-<br/>This might endanger your anonymity.
-<br />
-<br />${if_you_know_what_you_are_doing_msg}</p>"
-
-         emit_message error "${MSG}"
-         EXIT_CODE="1"
-         cleanup "1"
-         continue
+      if [ ! "${file_name}" = "/proc/sys/net/ipv4/ip_forward" ]; then
+        ## The interface was removed while this check was running.
+        continue
       fi
+    else
+      ip_forwarding="$(cat "${file_name}" 2>/dev/null)" || true
+      if [ "${ip_forwarding}" = "" ] && [ ! -f "${file_name}" ]; then
+        continue
+      fi
+      ip_forwarding="$(sanitize-string -- 255 "${ip_forwarding}")"
 
-   done
+      if [ "${ip_forwarding}" = "0" ]; then
+        local MSG="<p>IP Forwarding Result: ${file_name_text} is 0, ${status_ok}</p>"
+        run_if_verbose emit_message info "${MSG}"
+        continue
+      elif [ "${ip_forwarding}" = "" ]; then
+        local temp="${file_name_text} could not be read."
+      else
+        local temp="${file_name_text} is ${ip_forwarding}."
+      fi
+    fi
+
+    if [ "${NO_EXIT_ON_IP_FORWARDING_DETECTION}" = "1" ]; then
+      local MSG="IP Forwarding Result: ${temp}"
+
+      emit_message info "${MSG}"
+      continue
+    else
+      local if_you_know_what_you_are_doing_msg
+      if_you_know_what_you_are_doing_msg="$(if_you_know_what_you_are_doing_funct "${FUNCNAME[0]}")"
+      local MSG="<p><b>IP Forwarding enabled! This is unsupported by ${PROJECT_NAME} developers! systemcheck aborted!</b>
+<br>Using IP Forwarding on Whonix-Gateway is recommended against, due to risks of leaks.
+<br>This might endanger your anonymity.
+<br>
+<br>Detected: <code>${temp}</code>
+<br>
+<br>${if_you_know_what_you_are_doing_msg}</p>"
+
+      emit_message error "${MSG}"
+      EXIT_CODE="1"
+      cleanup "1"
+      continue
+    fi
+
+  done
 }

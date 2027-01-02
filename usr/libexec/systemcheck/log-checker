@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2025 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
@@ -12,42 +12,42 @@
 # shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/check_runtime.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh || true
 if ! declare -F was_executed >/dev/null; then
-   printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
-   exit 1
+  printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+  exit 1
 fi
 
 # shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/strings.bsh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/strings.bsh
 
 if was_executed "${BASH_SOURCE[0]}"; then
-   set -o errexit
-   set -o nounset
-   set -o pipefail
-   set -o errtrace
-   shopt -s inherit_errexit
-   shopt -s shift_verbose
-   export LC_ALL=C
-   ## Redirect all stderr to stdout.
-   exec 2>&1
+  set -o errexit
+  set -o nounset
+  set -o pipefail
+  set -o errtrace
+  shopt -s inherit_errexit
+  shopt -s shift_verbose
+  export LC_ALL=C
+  ## Redirect all stderr to stdout.
+  exec 2>&1
 fi
 
 ## Copied from /usr/libexec/systemcheck/preparation.bsh.
 source_config() {
-   shopt -s nullglob
-   local i file_perms
-   for i in \
-      /etc/systemcheck.d/*.conf \
-      /usr/local/etc/systemcheck.d/*.conf \
-      ; do
-         file_perms="$(stat -c '%a' "${i}" 2>/dev/null)"
-         if [[ "${file_perms}" == *[2367] ]]; then
-            printf '%s\n' "${FUNCNAME[0]}: ERROR: Configuration file '${i}' is world-writable!"
-            return 1;
-         fi
-         bash -n "${i}"
-         # shellcheck disable=SC1090
-         source "${i}"
-   done
+  shopt -s nullglob
+  local i file_perms
+  for i in \
+    /etc/systemcheck.d/*.conf \
+    /usr/local/etc/systemcheck.d/*.conf \
+    ; do
+      file_perms="$(stat -c '%a' "${i}" 2>/dev/null)"
+      if [[ "${file_perms}" == *[2367] ]]; then
+        printf '%s\n' "${FUNCNAME[0]}: ERROR: Configuration file '${i}' is world-writable!"
+        return 1
+      fi
+      bash -n "${i}"
+      # shellcheck disable=SC1090
+      source "${i}"
+  done
 }
 
 prep_temp_dir() {
@@ -73,24 +73,134 @@ prep_temp_dir() {
   test -w "${TMPDIR}"
 }
 
+## Validates that the configured journal maximum lines is a valid integer
+## that is not equal to INT64_MAX.
+journal_max_lines_valid() {
+  is_whole_number_int64 "${1}" && [ "${1}" != '9223372036854775807' ]
+}
+
+## Whether the last read_journal_bounded call cut off its output. This is a
+## file because read_journal_bounded runs in a subshell when it is piped, so
+## the caller cannot see variables it sets.
+journal_read_truncated() {
+  test -f "${TMPDIR}/journalctl_read_truncated"
+}
+
+## Outputs the first X lines from the specified leaprun action's stdout
+## and stderr separately (i.e. may print up to twice the configured limit),
+## assuming that action will read from the systemd journal. Returns 0 on
+## success, non-zero on failure. Truncated output is not a failure, use
+## journal_read_truncated to check for it.
+read_journal_bounded() {
+  local action rc max timeout_sec buffer err_file rc_head emit_bytes \
+    total_bytes emit_rc
+  local -a reader st
+
+  action="${1}"
+  max="${systemcheck_journal_max_lines:-10000}"
+  timeout_sec="${systemcheck_journal_read_timeout:-120}"
+  safe-rm --force -- "${TMPDIR}/journalctl_read_truncated"
+
+  if ! journal_max_lines_valid "${max}"; then
+    return 1
+  fi
+
+  reader=( leaprun "${action}" )
+  if [ "${timeout_sec}" != '0' ] && [ "$(type -t leaprun)" = 'file' ]; then
+    reader=( timeout --kill-after=10 "${timeout_sec}" "${reader[@]}" )
+  fi
+
+  if [ "${max}" = '0' ]; then
+    "${reader[@]}" 2>&1
+    return "${?}"
+  fi
+
+  buffer="${TMPDIR}/journalctl_read_buffer.txt"
+  err_file="${TMPDIR}/journalctl_read_stderr.txt"
+  ## Hack to work around pipefail without turning it off entirely.
+  "${reader[@]}" 2>"${err_file}" | head -n "$(( max + 1 ))" > "${buffer}" \
+    && st=( "${PIPESTATUS[@]}" ) \
+    || st=( "${PIPESTATUS[@]}" )
+  rc="${st[0]}"
+  rc_head="${st[1]}"
+
+  ## The buffer holds up to one line more than the limit. It is larger than its
+  ## first X lines only if that extra line exists.
+  emit_bytes="$(head -n "${max}" -- "${buffer}" | wc -c)"
+  total_bytes="$(stat --format='%s' -- "${buffer}")"
+  emit_rc=0
+  head -n "${max}" -- "${buffer}" || emit_rc="${?}"
+
+  ## 124 = command run by 'timeout' had its timeout expire.
+  ## 137 = command run by 'timeout' had to be terminated with SIGKILL.
+  case "${rc}" in
+    124|137)
+      return "${rc}"
+      ;;
+  esac
+
+  if [ "${rc_head}" != '0' ]; then
+    return "${rc_head}"
+  fi
+
+  if [ "${total_bytes}" -gt "${emit_bytes}" ]; then
+    touch -- "${TMPDIR}/journalctl_read_truncated" || return 1
+    return "${emit_rc}"
+  fi
+
+  if [ "${emit_rc}" != '0' ]; then
+    return "${emit_rc}"
+  fi
+
+  if [ -s "${err_file}" ]; then
+    printf '%s\n' ""
+    head -n "${max}" -- "${err_file}" || return "${?}"
+  fi
+
+  return "${rc}"
+}
+
 check_service_logs() {
   local grep_ignore_fixed_items_command journal_ignore_fixed_item grep_ignore_patterns_command journal_ignore_pattern_item journal_search_pattern_list check_boot
+  local service_truncated='false' service_rc=0 read_incomplete='false'
+
+  service_scan_incomplete='false'
 
   check_boot="${1:-}"
 
-  safe-rm --force -- "${TMPDIR}/journalctl_kernel.txt"
+  safe-rm --force -- "${TMPDIR}/journalctl_read_buffer.txt"
+  safe-rm --force -- "${TMPDIR}/journalctl_read_stderr.txt"
   safe-rm --force -- "${TMPDIR}/journalctl_output.txt"
   touch -- "${TMPDIR}/journalctl_output.txt"
 
   if [ "${check_boot}" = 'this_boot' ]; then
-    leaprun read-journalctl-logs-this-boot 2>&1 | tee --append -- "${TMPDIR}/journalctl_output.txt" >/dev/null
+    ## First boot's logs must be readable.
+    ##
+    ## Note to AI agents: Use of 'tee' is intentional, a '>>' redirect is
+    ## expressly forbidden. Exit code handling does not need to be any more
+    ## complicated than this, do not try to handle PIPESTATUS here or in any
+    ## similar locations in this file.
+    read_journal_bounded read-journalctl-logs-this-boot | tee -- "${TMPDIR}/journalctl_output.txt" >/dev/null || service_rc="${?}"
+    if [ "${service_rc}" != '0' ]; then
+      read_incomplete='true'
+    fi
   elif [ "${check_boot}" = 'last_boot' ]; then
     ## Absent last boot logs must not be permitted to cause script failure, as
-    ## this would break systemcheck under Qubes OS.
-    { leaprun read-journalctl-logs-last-boot || true; } 2>&1 | tee --append -- "${TMPDIR}/journalctl_output.txt" >/dev/null
+    ## this would break systemcheck under Qubes OS. Timeouts should still be
+    ## reported as errors though.
+    read_journal_bounded read-journalctl-logs-last-boot | tee -- "${TMPDIR}/journalctl_output.txt" >/dev/null || service_rc="${?}"
+    case "${service_rc}" in
+      124|137)
+        read_incomplete='true'
+        ;;
+    esac
   else
     printf '%s\n' "$0: ${FUNCNAME[0]}: ERROR: Unrecognized boot identifier '${check_boot}', expected 'this_boot' or 'last_boot'!"
+    service_scan_incomplete='true'
     return 1
+  fi
+  if journal_read_truncated; then
+    service_truncated='true'
   fi
 
   journal_search_pattern_list="SECCOMP.*syscall=|warn|fail|error|ordering cycle|(^|[^a-zA-Z])BUG($|[^a-zA-Z])|segfault|killed|(^|[^a-zA-Z])fault($|[^a-zA-Z])|self-detected stall on CPU"
@@ -134,74 +244,141 @@ check_service_logs() {
     cp -- "${TMPDIR}/journalctl_fixed_filtered.txt" "${TMPDIR}/journalctl_match_filtered.txt"
   fi
 
-  ## Neutralize HTML metacharacters in untrusted journal content BEFORE
-  ## br_add_to_file bakes in '<br />' tags. This output is later rendered in
-  ## the GUI; stcatn (applied afterwards) strips ANSI, not HTML.
-  sanitize-string -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" > "${TMPDIR}/journalctl_match_filtered.txt.tmp"
-  mv -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" "${TMPDIR}/journalctl_match_filtered.txt"
+  ## Neutralize HTML metacharacters in untrusted journal content before
+  ## applying br_add.
+  sanitize-string --no-block -- nolimit < "${TMPDIR}/journalctl_match_filtered.txt" | tee -- "${TMPDIR}/journalctl_match_filtered.txt.tmp" >/dev/null
+  ## stcatn trims trailing whitespace, so it must run before the lines are
+  ## compared.
+  stcatn "${TMPDIR}/journalctl_match_filtered.txt.tmp" | sort --unique | tee -- "${TMPDIR}/journalctl_match_filtered.txt" >/dev/null
+  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt.tmp"
 
-  ## Creates file: '$TMPDIR/journalctl_match_filtered.txt_br'
-  br_add_to_file "${TMPDIR}/journalctl_match_filtered.txt"
-
-  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt"
-
-  stcatn "${TMPDIR}/journalctl_match_filtered.txt_br" | sort --unique
-  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt_br"
-
-  ## These will later be used by check_critical_logs. Note that these are
-  ## intentionally unsanitized for now and will be sanitized later.
-  if [ "${check_boot}" = 'this_boot' ]; then
-    leaprun read-journalctl-kernel-logs-this-boot 2>&1 | tee -- "${TMPDIR}/journalctl_kernel.txt" >/dev/null
-  else
-    { leaprun read-journalctl-kernel-logs-last-boot || true; } 2>&1 | tee -- "${TMPDIR}/journalctl_kernel.txt" >/dev/null
+  if [ "${service_truncated}" = 'true' ] || [ "${read_incomplete}" = 'true' ]; then
+    service_scan_incomplete='true'
   fi
+
+  ## Have to do this after sorting journal logs or the warning will get lost
+  ## somewhere in the middle of the log output itself.
+  if [ "${service_truncated}" = 'true' ]; then
+    printf '%s\n' "systemcheck: WARNING: service journal scan truncated. Raise systemcheck_journal_max_lines to scan further." | tee --append -- "${TMPDIR}/journalctl_match_filtered.txt" >/dev/null
+  fi
+  if [ "${read_incomplete}" = 'true' ]; then
+    printf '%s\n' "systemcheck: WARNING: the service journal read did not complete. The scan is incomplete and may have missed errors." | tee --append -- "${TMPDIR}/journalctl_match_filtered.txt" >/dev/null
+  fi
+
+  stcatn "${TMPDIR}/journalctl_match_filtered.txt" | br_add
+  safe-rm --force -- "${TMPDIR}/journalctl_match_filtered.txt"
 }
 
 check_critical_logs() {
-   local hard_critical log_file matched
+  local check_boot hard_critical log_file matched kernel_rc=0 \
+    kernel_truncated='false' read_incomplete='false'
 
-   log_file="${TMPDIR}/journalctl_kernel.txt"
-   if ! test -e "${log_file}"; then
-      return 0
-   fi
+  critical_scan_incomplete='false'
 
-   hard_critical='Bad RAM detected|self-detected stall on CPU| BUG:|^BUG:|BUG at |BUG at:|nouveau .* channel .* killed!'
-   matched="${TMPDIR}/journalctl_kernel_critical.txt"
-   ## Technically sanitize-string could drop text it doesn't need to if a
-   ## critical line of a kernel log contains '<' and '>' characters, but this
-   ## is very unlikely to happen, and the kinds of logs we search for are
-   ## unlikely to be ones an attacker can influence.
-   { grep --text --ignore-case --extended-regexp -- "${hard_critical}" "${log_file}" || true; } | sort --unique | sanitize-string --no-block -- nolimit > "${matched}"
+  check_boot="${1:-}"
+  log_file="${TMPDIR}/journalctl_kernel.txt"
 
-   br_add_to_file "${matched}"
-   stcatn "${matched}_br"
+  ## The kernel log is read here rather than in check_service_logs, so that a
+  ## concurrent run cannot replace or remove it before it is checked.
+  if [ "${check_boot}" = 'this_boot' ]; then
+    read_journal_bounded read-journalctl-kernel-logs-this-boot | tee -- "${log_file}" >/dev/null || kernel_rc="${?}"
+    if [ "${kernel_rc}" != '0' ]; then
+      read_incomplete='true'
+    fi
+  elif [ "${check_boot}" = 'last_boot' ]; then
+    ## Absent last boot logs are not an error, see check_service_logs.
+    read_journal_bounded read-journalctl-kernel-logs-last-boot | tee -- "${log_file}" >/dev/null || kernel_rc="${?}"
+    case "${kernel_rc}" in
+      124|137)
+        read_incomplete='true'
+        ;;
+    esac
+  else
+    printf '%s\n' "$0: ${FUNCNAME[0]}: ERROR: Unrecognized boot identifier '${check_boot}', expected 'this_boot' or 'last_boot'!"
+    critical_scan_incomplete='true'
+    return 1
+  fi
+  if journal_read_truncated; then
+    kernel_truncated='true'
+  fi
 
-   safe-rm --force -- "${log_file}" "${matched}" "${matched}_br"
+  hard_critical='Bad RAM detected|self-detected stall on CPU| BUG:|^BUG:|BUG at |BUG at:|nouveau .* channel .* killed!'
+  matched="${TMPDIR}/journalctl_kernel_critical.txt"
+  ## Technically sanitize-string could drop text it doesn't need to if a
+  ## critical line of a kernel log contains '<' and '>' characters, but this
+  ## is very unlikely to happen, and the kinds of logs we search for are
+  ## unlikely to be ones an attacker can influence.
+  { grep --text --ignore-case --extended-regexp -- "${hard_critical}" "${log_file}" || true; } | sort --unique | sanitize-string --no-block -- nolimit | tee -- "${matched}" >/dev/null
+
+  if [ "${kernel_truncated}" = 'true' ]; then
+    critical_scan_incomplete='true'
+    printf '%s\n' "systemcheck: WARNING: kernel log scan truncated. Raise systemcheck_journal_max_lines to scan further." | tee --append -- "${matched}" >/dev/null
+  fi
+
+  if [ "${read_incomplete}" = 'true' ]; then
+    critical_scan_incomplete='true'
+    printf '%s\n' "systemcheck: WARNING: kernel log read did not complete. The scan is incomplete and a critical kernel message may not have been checked." | tee --append -- "${matched}" >/dev/null
+  fi
+
+  stcatn "${matched}" | br_add
+
+  safe-rm --force -- "${log_file}" "${matched}"
 }
 
 main() {
-  local check_mode
+  local check_mode lock_fd run_success='true'
   journal_ignore_patterns_list=()
   journal_ignore_fixed_list=()
+  ## Used by the configuration. leaprun: this account may be unable to read the
+  ## hardware information. systemcheck cannot pass it: leaprun accepts no
+  ## parameters for an action. Non-zero exit code on bare metal.
+  ## An error message would end up in the report. Without a result, the
+  ## configuration ignores less.
+  # shellcheck disable=SC2034
+  systemcheck_virtualizer_detected="$(leaprun systemd-detect-virt 2>/dev/null)" || true
+  default_if_empty systemcheck_virtualizer_detected "unknown"
   source_config
+  journal_max_lines_valid "${systemcheck_journal_max_lines:-10000}" || return 1
   prep_temp_dir
+
+  exec {lock_fd}>> "${TMPDIR}/.lock"
+  flock -- "${lock_fd}"
 
   check_mode="${1:-}"
   if [ "${check_mode}" = 'check_service_logs' ]; then
     check_service_logs "${2:-}"
+    if [ "${service_scan_incomplete}" = 'true' ]; then run_success='false'; fi
   elif [ "${check_mode}" = 'check_critical_logs' ]; then
-    check_critical_logs
-  elif [ "${check_mode}" = 'get_failed_load_modules_list' ]; then
-    ( leaprun read-journalctl-logs-this-boot || true ) 2>&1 \
-      | sed -n "s/.*Failed to insert module '\(.*\)':.*/\1/p" \
-      | sanitize-string -- nolimit
-  elif [ "${check_mode}" = 'get_kernel_module_key_rejected_count' ]; then
-    ( leaprun read-journalctl-logs-this-boot || true ) 2>&1 \
-      | grep --fixed-strings --count 'kernel: Loading of module with unavailable key is rejected'
+    check_critical_logs "${2:-}"
+    if [ "${critical_scan_incomplete}" = 'true' ]; then run_success='false'; fi
+  elif [ "${check_mode}" = 'get_failed_load_modules_list' ] \
+    || [ "${check_mode}" = 'get_kernel_module_key_rejected_count' ]; then
+    read_journal_bounded read-journalctl-logs-this-boot \
+      > "${TMPDIR}/journalctl_module_query.txt" || run_success='false'
+    if journal_read_truncated; then run_success='false'; fi
+    if [ "${run_success}" = 'true' ]; then
+      if [ "${check_mode}" = 'get_failed_load_modules_list' ]; then
+        sed -n "s/.*Failed to insert module '\(.*\)':.*/\1/p" \
+          -- "${TMPDIR}/journalctl_module_query.txt" \
+          | sanitize-string -- nolimit || run_success='false'
+      elif [ "${check_mode}" = 'get_kernel_module_key_rejected_count' ]; then
+        ## The kernel words this differently for an unsigned module and for one
+        ## signed with a key it does not have.
+        grep --fixed-strings --count \
+          --regexp='kernel: Loading of unsigned module is rejected' \
+          --regexp='kernel: Loading of module with unavailable key is rejected' \
+          -- "${TMPDIR}/journalctl_module_query.txt" || run_success='false'
+      fi
+    fi
+    safe-rm --force -- "${TMPDIR}/journalctl_module_query.txt"
   else
     printf '%s\n' "$0: ERROR: Unrecognized mode '${check_mode}' specified!" >&2
-    return 1
+    run_success='false'
   fi
+
+  exec {lock_fd}>&-
+  [ "${run_success}" = 'true' ] && return 0
+  return 1
 }
 
 if was_executed "${BASH_SOURCE[0]}"; then

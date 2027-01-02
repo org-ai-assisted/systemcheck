@@ -20,6 +20,9 @@ which are important for security.
     Verbose output. Outputs results from tests that succeeded, that would
     otherwise only complain if there was an issue.
 
+    Use it twice to also list every missing mount option if
+    `remount-secure.service` is disabled.
+
   * -e, --debug
 
     Debug output. Enables xtrace and enables curl output.
@@ -31,6 +34,10 @@ which are important for security.
   * --show-ip
 
     Show IP during Tor leak tests.
+
+  * --test-audio
+
+    Play a short, audible test sound. Without this option, no sound is played.
 
   * --gui
 
@@ -44,6 +51,21 @@ which are important for security.
 
     CI / automated-test mode. Silences or decreases the severity of several
     test failures that are expected in CI.
+
+  * --allow-unconfined
+
+    Run even when self-sandboxing cannot be set up because `systemd-run` is not
+    installed or the per-user systemd manager is unavailable. Note that if it
+    is possible for systemcheck to sandbox itself, it will still do so even if
+    this option is specified. To disable the sandbox unconditionally, use
+    `SYSTEMCHECK_CONFINE=false` (see ENVIRONMENT).
+
+## ENVIRONMENT
+
+  * SYSTEMCHECK_CONFINE
+
+    Set to `false` to skip self-sandboxing entirely, even when confinement is
+    possible.
 
 ## EXIT CODES
 0 Success or canceled via GUI cancel button.

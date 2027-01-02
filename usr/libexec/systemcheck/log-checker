@@ -329,6 +329,11 @@ main() {
   local check_mode lock_fd run_success='true'
   journal_ignore_patterns_list=()
   journal_ignore_fixed_list=()
+  ## Used by the configuration. leaprun: this account may be unable to read the
+  ## hardware information. systemcheck cannot pass it: leaprun accepts no
+  ## parameters for an action. Non-zero exit code on bare metal.
+  # shellcheck disable=SC2034
+  systemcheck_virtualizer_detected="$(leaprun systemd-detect-virt)" || true
   source_config
   journal_max_lines_valid "${systemcheck_journal_max_lines:-10000}" || return 1
   prep_temp_dir
